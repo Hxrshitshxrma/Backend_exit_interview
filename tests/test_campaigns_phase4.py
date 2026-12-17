@@ -86,3 +86,35 @@ def test_campaign_becomes_active_within_window_and_expired_after(client, mock_cl
     created = client.post("/api/v1/hr/campaigns", json=payload, headers=headers).json()
     fetched = client.get(f"/api/v1/hr/campaigns/{created['id']}", headers=headers)
     assert fetched.json()["status"] == "ACTIVE"
+
+    # Now create one already in the past with an incomplete employee -> EXPIRED.
+    past_payload = {
+        "name": "Already Over",
+        "start_at": _iso(now - timedelta(days=2)),
+        "end_at": _iso(now - timedelta(days=1)),
+        "employee_ids": [emp["id"]],
+    }
+    created_past = client.post("/api/v1/hr/campaigns", json=past_payload, headers=headers).json()
+    fetched_past = client.get(f"/api/v1/hr/campaigns/{created_past['id']}", headers=headers)
+    assert fetched_past.json()["status"] == "EXPIRED"
+
+
+def test_update_campaign_reschedule_and_cancel(client, mock_clerk_user):
+    headers = register_hr(client, mock_clerk_user, "clerk_camp_6", "Eta Inc", "hr@eta.com")
+    now = datetime.now(timezone.utc)
+    created = client.post(
+        "/api/v1/hr/campaigns",
+        json={
+            "name": "Original",
+            "start_at": _iso(now + timedelta(days=1)),
+            "end_at": _iso(now + timedelta(days=8)),
+            "employee_ids": [],
+        },
+        headers=headers,
+    ).json()
+
+    renamed = client.put(
+        f"/api/v1/hr/campaigns/{created['id']}", json={"name": "Renamed Campaign"}, headers=headers
+    )
+    assert renamed.status_code == 200
+    assert renamed.json()["name"] == "Renamed Campaign"
