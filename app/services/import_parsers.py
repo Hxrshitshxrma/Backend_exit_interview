@@ -80,3 +80,44 @@ def _build_header_map(raw_headers: list[str]) -> dict[str, str]:
             "The uploaded file is missing required column(s): " + ", ".join(sorted(missing))
         )
     return header_map
+
+
+def parse_csv(file_bytes: bytes) -> list[dict[str, Any]]:
+    text = file_bytes.decode("utf-8-sig", errors="replace")
+    reader = csv.DictReader(io.StringIO(text))
+    if not reader.fieldnames:
+        raise ImportValidationFailedError("The uploaded CSV file appears to be empty.")
+
+    header_map = _build_header_map(list(reader.fieldnames))
+    rows = [_remap_row(row, header_map) for row in reader]
+    return rows
+
+
+def parse_excel(file_bytes: bytes) -> list[dict[str, Any]]:
+    import pandas as pd
+
+    try:
+        df = pd.read_excel(io.BytesIO(file_bytes))
+    except Exception as exc:  # pragma: no cover - depends on corrupt input
+        raise ImportValidationFailedError("Could not read the uploaded Excel file. Is it corrupted?") from exc
+
+    if df.empty:
+        raise ImportValidationFailedError("The uploaded Excel file appears to be empty.")
+
+    header_map = _build_header_map(list(df.columns))
+    df = df.where(pd.notnull(df), None)
+    rows = [_remap_row(row, header_map) for row in df.to_dict(orient="records")]
+    return rows
+
+
+def parse_pdf(file_bytes: bytes) -> list[dict[str, Any]]:
+    """
+    Best-effort table extraction from a PDF: expects a simple table with a
+    single header row, optionally repeated at the top of subsequent pages
+    (common when a table spans multiple pages).
+    """
+    import pdfplumber
+
+    all_rows: list[dict[str, Any]] = []
+    raw_headers: list[str] | None = None
+    header_map: dict[str, str] | None = None
