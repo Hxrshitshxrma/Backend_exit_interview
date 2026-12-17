@@ -21,3 +21,27 @@ class DepartmentSatisfaction(BaseModel):
     department: str
     average_satisfaction: float | None
     response_count: int
+
+
+class FrequencyItem(BaseModel):
+    label: str
+    count: int
+
+
+class AnalyticsResponse(BaseModel):
+    overall_satisfaction: float | None
+    completion_rate: float  # percentage 0-100
+    total_assigned: int
+    total_completed: int
+
+    department_participation: list[DepartmentParticipation]
+    department_satisfaction: list[DepartmentSatisfaction]
+
+    common_exit_reasons: list[FrequencyItem]
+    common_themes: list[FrequencyItem]
+    recommendations: list[FrequencyItem]
+
+    # Only ever a handful of short, non-attributable summary snippets, and
+    # only surfaced at all once there's enough volume that no single
+    # comment is individually identifiable (see analytics_service.py).
+    key_comments: list[str]
