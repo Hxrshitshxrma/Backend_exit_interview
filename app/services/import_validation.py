@@ -66,3 +66,43 @@ def validate_rows(
             row_errors.append(ImportErrorItem(row=index, field="email", message="Email is required."))
         elif not _EMAIL_RE.match(email):
             row_errors.append(ImportErrorItem(row=index, field="email", message="Invalid email format."))
+
+        parsed_last_working_date: date | None = None
+        if last_working_date_raw:
+            parsed_last_working_date = _parse_date(last_working_date_raw)
+            if parsed_last_working_date is None:
+                row_errors.append(
+                    ImportErrorItem(
+                        row=index,
+                        field="last_working_date",
+                        message="Invalid date format. Use YYYY-MM-DD.",
+                    )
+                )
+
+        # Duplicate-within-file detection (case-insensitive). Only checked
+        # when the field itself is present and otherwise well-formed.
+        if employee_id:
+            key = employee_id.lower()
+            if key in seen_employee_ids:
+                row_errors.append(
+                    ImportErrorItem(
+                        row=index,
+                        field="employee_id",
+                        message=f"Duplicate employee ID in file (first seen at row {seen_employee_ids[key]}).",
+                    )
+                )
+            else:
+                seen_employee_ids[key] = index
+
+        if email:
+            key = email.lower()
+            if key in seen_emails:
+                row_errors.append(
+                    ImportErrorItem(
+                        row=index,
+                        field="email",
+                        message=f"Duplicate email in file (first seen at row {seen_emails[key]}).",
+                    )
+                )
+            else:
+                seen_emails[key] = index
