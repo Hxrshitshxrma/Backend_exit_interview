@@ -115,3 +115,42 @@ class CampaignExpiredError(AppError):
     def __init__(self, message: str = "This campaign has expired."):
         super().__init__(message)
 
+
+class CampaignInvalidScheduleError(AppError):
+    status_code = 422
+    code = ErrorCode.CAMPAIGN_INVALID_SCHEDULE
+
+    def __init__(self, message: str = "Campaign start_at must be before end_at."):
+        super().__init__(message)
+
+
+class AIServiceError(AppError):
+    status_code = 502
+    code = ErrorCode.AI_SERVICE_ERROR
+
+    def __init__(self, message: str = "The AI interview service is currently unavailable."):
+        super().__init__(message)
+
+
+class UnsupportedFileTypeError(AppError):
+    status_code = status.HTTP_415_UNSUPPORTED_MEDIA_TYPE
+    code = ErrorCode.UNSUPPORTED_FILE_TYPE
+
+    def __init__(self, message: str = "This file type is not supported."):
+        super().__init__(message)
+
+
+class FileTooLargeError(AppError):
+    status_code = 413
+    code = ErrorCode.FILE_TOO_LARGE
+
+    def __init__(self, message: str = "The uploaded file is too large."):
+        super().__init__(message)
+
+
+class ImportValidationFailedError(AppError):
+    status_code = 422
+    code = ErrorCode.IMPORT_VALIDATION_FAILED
+
+    def __init__(self, message: str = "The uploaded file could not be validated."):
+        super().__init__(message)
