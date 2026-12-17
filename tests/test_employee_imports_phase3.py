@@ -108,3 +108,37 @@ def test_confirm_skips_rows_that_conflict_with_employees_created_after_validatio
     assert body["created_count"] == 0
     assert body["skipped_count"] == 1
     assert body["errors"][0]["field"] == "email"
+
+
+def test_get_import_returns_detail(client, mock_clerk_user):
+    headers = register_hr(client, mock_clerk_user, "clerk_imp_6", "Solace Inc", "hr@solace.com")
+
+    rows = "Henry Cole,henry@solace.com,EMP040,Engineering,SWE,2026-09-30\n"
+    upload = client.post("/api/v1/hr/employees/import", files=_csv_file(rows), headers=headers)
+    import_id = upload.json()["import_id"]
+
+    detail = client.get(f"/api/v1/hr/employees/imports/{import_id}", headers=headers)
+    assert detail.status_code == 200
+    body = detail.json()
+    assert body["status"] == "VALIDATED"
+    assert body["valid_rows"] == 1
+
+
+def test_unsupported_file_type_rejected(client, mock_clerk_user):
+    headers = register_hr(client, mock_clerk_user, "clerk_imp_7", "Tundra LLC", "hr@tundra.com")
+
+    files = {"file": ("employees.txt", io.BytesIO(b"not a real import file"), "text/plain")}
+    response = client.post("/api/v1/hr/employees/import", files=files, headers=headers)
+    assert response.status_code == 415
+    assert response.json()["error"]["code"] == "UNSUPPORTED_FILE_TYPE"
+
+
+def test_company_a_cannot_view_company_b_import(client, mock_clerk_user):
+    headers_a = register_hr(client, mock_clerk_user, "clerk_imp_8a", "Umbra Co", "hr@umbra.com")
+    rows = "Ivy Stone,ivy@umbra.com,EMP050,Engineering,SWE,2026-09-30\n"
+    upload = client.post("/api/v1/hr/employees/import", files=_csv_file(rows), headers=headers_a)
+    import_id = upload.json()["import_id"]
+
+    headers_b = register_hr(client, mock_clerk_user, "clerk_imp_8b", "Vertex Co", "hr@vertex.com")
+    response = client.get(f"/api/v1/hr/employees/imports/{import_id}", headers=headers_b)
+    assert response.status_code == 404
