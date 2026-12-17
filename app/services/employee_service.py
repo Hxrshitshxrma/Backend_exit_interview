@@ -102,3 +102,36 @@ def update_employee(
     update_data = payload.model_dump(exclude_unset=True)
     for field, value in update_data.items():
         setattr(employee, field, value)
+
+    db.add(employee)
+    db.flush()
+
+    audit_service.log(
+        db,
+        company_id=company_id,
+        user_id=actor_user_id,
+        action=AuditAction.EMPLOYEE_UPDATED,
+        resource_type="employee",
+        resource_id=employee.id,
+        extra_data={"updated_fields": list(update_data.keys())},
+    )
+    return employee
+
+
+def delete_employee(
+    db: Session, company_id: uuid.UUID, employee_pk: uuid.UUID, actor_user_id: uuid.UUID | None = None
+) -> None:
+    employee = get_employee_or_404(db, company_id, employee_pk)
+    employee_code = employee.employee_id
+    db.delete(employee)
+    db.flush()
+
+    audit_service.log(
+        db,
+        company_id=company_id,
+        user_id=actor_user_id,
+        action=AuditAction.EMPLOYEE_DELETED,
+        resource_type="employee",
+        resource_id=employee_pk,
+        extra_data={"employee_code": employee_code},
+    )
