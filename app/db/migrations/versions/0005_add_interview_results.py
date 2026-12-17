@@ -47,3 +47,11 @@ def upgrade() -> None:
     op.create_index("ix_interview_results_employee_id", "interview_results", ["employee_id"])
     op.create_index("ix_interview_results_campaign_id", "interview_results", ["campaign_id"])
     op.create_index("ix_interview_results_interview_session_id", "interview_results", ["interview_session_id"], unique=True)
+
+
+def downgrade() -> None:
+    op.drop_index("ix_interview_results_interview_session_id", table_name="interview_results")
+    op.drop_index("ix_interview_results_campaign_id", table_name="interview_results")
+    op.drop_index("ix_interview_results_employee_id", table_name="interview_results")
+    op.drop_index("ix_interview_results_company_id", table_name="interview_results")
+    op.drop_table("interview_results")
