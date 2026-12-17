@@ -124,3 +124,47 @@ def test_start_interview_before_campaign_window_is_rejected(client, mock_clerk_u
         start_offset=timedelta(hours=1),
         end_offset=timedelta(hours=2),
     )
+
+    response = client.post("/api/v1/employee/interview/start", headers=employee_headers)
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "INTERVIEW_NOT_AVAILABLE"
+
+
+def test_start_interview_after_campaign_window_is_rejected(client, mock_clerk_user, db_session, monkeypatch):
+    _, _, _, employee_headers = _onboard_employee_with_active_campaign(
+        client,
+        mock_clerk_user,
+        db_session,
+        monkeypatch,
+        clerk_hr_id="clerk_iv_4_hr",
+        clerk_employee_id="clerk_iv_4_emp",
+        company_name="Xenon Co",
+        hr_email="hr@xenon.com",
+        employee_email="emp@xenon.com",
+        start_offset=timedelta(seconds=-2),
+        end_offset=timedelta(seconds=2),
+    )
+
+    import time as _time
+
+    _time.sleep(3)
+
+    response = client.post("/api/v1/employee/interview/start", headers=employee_headers)
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "INTERVIEW_NOT_AVAILABLE"
+
+
+def test_start_interview_when_already_completed_is_rejected(client, mock_clerk_user, db_session, monkeypatch):
+    _, emp, campaign, employee_headers = _onboard_employee_with_active_campaign(
+        client,
+        mock_clerk_user,
+        db_session,
+        monkeypatch,
+        clerk_hr_id="clerk_iv_5_hr",
+        clerk_employee_id="clerk_iv_5_emp",
+        company_name="Yara Co",
+        hr_email="hr@yara.com",
+        employee_email="emp@yara.com",
+        start_offset=timedelta(minutes=-1),
+        end_offset=timedelta(hours=1),
+    )
