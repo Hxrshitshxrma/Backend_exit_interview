@@ -48,3 +48,45 @@ def _build_report_bytes(db: Session, company_id: uuid.UUID, campaign_id: uuid.UU
             "end_at": campaign.end_at.strftime("%Y-%m-%d"),
         }
         scope_label = campaign.name
+
+    generated_at = datetime.now(timezone.utc)
+    builder = report_builder.build_pdf_report if fmt == ReportFormat.PDF else report_builder.build_excel_report
+    return builder(scope_label=scope_label, generated_at=generated_at, analytics=analytics, campaign_meta=campaign_meta)
+
+
+def generate_report(
+    db: Session, company_id: uuid.UUID, requested_by: uuid.UUID, payload: ReportGenerateRequest
+) -> Report:
+    if payload.campaign_id is not None:
+        # Raises NotFoundError (404) if it doesn't belong to this company —
+        # exactly the tenant-isolation behavior every other resource has.
+        campaign_service.get_campaign_or_404(db, company_id, payload.campaign_id)
+
+    now = datetime.now(timezone.utc)
+    ext = _EXTENSIONS[payload.format]
+    scope_slug = str(payload.campaign_id) if payload.campaign_id else "company-wide"
+    file_name = f"exit-interview-report-{scope_slug}-{now.strftime('%Y%m%d%H%M%S')}.{ext}"
+
+    report = Report(
+        id=uuid.uuid4(),
+        company_id=company_id,
+        campaign_id=payload.campaign_id,
+        requested_by=requested_by,
+        format=payload.format,
+        status=ReportStatus.FAILED,  # optimistic default flipped to COMPLETED below on success
+        file_name=file_name,
+    )
+
+    try:
+        file_bytes = _build_report_bytes(db, company_id, payload.campaign_id, payload.format)
+    except Exception as exc:  # pragma: no cover - defensive; builder failures shouldn't normally happen
+        logger.exception("Report generation failed for company_id=%s", company_id)
+        report.error_message = str(exc)
+        db.add(report)
+        db.flush()
+        return report
+
+    report.status = ReportStatus.COMPLETED
+    report.generated_at = now
+    db.add(report)
+    db.flush()
