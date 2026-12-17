@@ -73,3 +73,39 @@ def upload_file(
         unique_filename=True,
     )
     return result.get("public_id")
+
+
+def delete_file(public_id: str, *, resource_type: str = "raw") -> None:
+    if not _ensure_configured():
+        logger.warning("Cloudinary is not configured; skipping delete for %s", public_id)
+        return
+
+    import cloudinary.uploader
+
+    cloudinary.uploader.destroy(public_id, resource_type=resource_type, type="authenticated")
+
+
+def generate_secure_url(
+    public_id: str, *, resource_type: str = "raw", expires_in_seconds: int = 300
+) -> str | None:
+    """
+    Generate a short-lived signed URL for a private/authenticated resource.
+    Returns None if Cloudinary is not configured.
+    """
+    if not _ensure_configured():
+        return None
+
+    import time
+
+    import cloudinary.utils
+
+    expires_at = int(time.time()) + expires_in_seconds
+    url, _ = cloudinary.utils.cloudinary_url(
+        public_id,
+        resource_type=resource_type,
+        type="authenticated",
+        sign_url=True,
+        secure=True,
+        auth_token={"duration": expires_in_seconds},
+    )
+    return url
