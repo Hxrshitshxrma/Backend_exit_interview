@@ -132,3 +132,49 @@ def list_campaigns(
     items = [refresh_status(db, c) for c in items]
     return items, total
 
+
+def update_campaign(
+    db: Session,
+    company_id: uuid.UUID,
+    campaign_id: uuid.UUID,
+    payload: CampaignUpdateRequest,
+    actor_user_id: uuid.UUID | None = None,
+) -> Campaign:
+    campaign = get_campaign_or_404(db, company_id, campaign_id)
+
+    if campaign.status in (CampaignStatus.COMPLETED, CampaignStatus.CANCELLED):
+        raise ConflictError(f"Cannot modify a campaign that is {campaign.status.value}.")
+
+    new_start = payload.start_at or campaign.start_at
+    new_end = payload.end_at or campaign.end_at
+    if payload.start_at or payload.end_at:
+        _validate_schedule(new_start, new_end)
+        campaign.start_at = new_start
+        campaign.end_at = new_end
+
+    if payload.name is not None:
+        campaign.name = payload.name
+    if payload.description is not None:
+        campaign.description = payload.description
+    if payload.instructions is not None:
+        campaign.instructions = payload.instructions
+
+    if payload.status is not None:
+        if payload.status != CampaignStatus.CANCELLED:
+            raise ValidationAppError("Only CANCELLED may be set explicitly; other statuses are server-computed.")
+        campaign.status = CampaignStatus.CANCELLED
+
+    if payload.employee_ids is not None:
+        if campaign.status == CampaignStatus.ACTIVE:
+            raise ConflictError("Cannot change the assigned employee list once a campaign is active.")
+        employees = _validate_employee_ids(db, company_id, payload.employee_ids)
+        existing_by_employee = {a.employee_id: a for a in campaign.assignments}
+        keep_ids = {e.id for e in employees}
+
+        for employee_id, assignment in list(existing_by_employee.items()):
+            if employee_id not in keep_ids:
+                db.delete(assignment)
+
+        for employee in employees:
+            if employee.id not in existing_by_employee:
+                db.add(CampaignEmployee(id=uuid.uuid4(), campaign_id=campaign.id, employee_id=employee.id))
