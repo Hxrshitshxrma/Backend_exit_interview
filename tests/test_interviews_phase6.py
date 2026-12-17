@@ -201,3 +201,36 @@ def test_start_interview_for_disabled_employee_is_forbidden(client, mock_clerk_u
         start_offset=timedelta(minutes=-1),
         end_offset=timedelta(hours=1),
     )
+
+    from app.models.employee import Employee, EmployeeStatus
+    import uuid as _uuid
+
+    employee_row = db_session.get(Employee, _uuid.UUID(emp["id"]))
+    employee_row.status = EmployeeStatus.DISABLED
+    db_session.flush()
+
+    response = client.post("/api/v1/employee/interview/start", headers=employee_headers)
+    assert response.status_code == 403
+    assert response.json()["error"]["code"] == "FORBIDDEN"
+
+
+def test_employee_without_assigned_campaign_gets_graceful_unavailable_view(client, mock_clerk_user, db_session):
+    headers = register_hr(client, mock_clerk_user, "clerk_iv_7_hr", "Aurora Co", "hr@aurora.com")
+    me = client.get("/api/v1/me", headers=headers).json()
+
+    from tests.conftest import create_employee_user
+
+    create_employee_user(db_session, me["company_id"], "clerk_iv_7_emp", "unassigned@aurora.com")
+
+    mock_clerk_user("clerk_iv_7_emp")
+    response = client.get("/api/v1/employee/interview", headers=auth_header("token-clerk_iv_7_emp"))
+    assert response.status_code == 200
+    body = response.json()
+    assert body["available"] is False
+    assert body["campaign"] is None
+
+
+def test_hr_role_cannot_call_employee_interview_endpoints(client, mock_clerk_user):
+    headers = register_hr(client, mock_clerk_user, "clerk_iv_8_hr", "Borealis Co", "hr@borealis.com")
+    response = client.get("/api/v1/employee/interview", headers=headers)
+    assert response.status_code == 403
