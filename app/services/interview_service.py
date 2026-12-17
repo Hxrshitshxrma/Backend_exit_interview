@@ -91,3 +91,47 @@ def get_interview_status(db: Session, company_id: uuid.UUID, employee_id: uuid.U
         "session_id": session.id if session else None,
         "completed_at": session.completed_at if session else None,
     }
+
+
+def start_interview(db: Session, company_id: uuid.UUID, employee_id: uuid.UUID) -> tuple[InterviewSession, str | None]:
+    # 1-2. Caller is already Clerk-authenticated + role=EMPLOYEE (enforced by
+    #      `require_employee` before this function is ever called).
+    # 3-4. Employee exists and belongs to the authenticated company.
+    employee = _get_employee_or_404(db, company_id, employee_id)
+
+    # 11. Employee is not disabled.
+    if employee.status == EmployeeStatus.DISABLED:
+        raise ForbiddenError("Your account has been disabled.")
+
+    # 5-6. Employee has an assigned campaign; campaign exists.
+    result = campaign_repo.get_active_assignment_for_employee(db, company_id, employee_id)
+    if result is None:
+        raise InterviewNotAvailableError("You do not have an assigned interview.")
+    assignment, campaign = result
+
+    # 7-8. Campaign is active, and current server time is within its window
+    #      (compute_status derives this from server time, never the client's).
+    live_status = compute_campaign_status(campaign)
+    if live_status == CampaignStatus.SCHEDULED:
+        raise InterviewNotAvailableError("Your interview has not started yet.")
+    if live_status in (CampaignStatus.EXPIRED, CampaignStatus.CANCELLED, CampaignStatus.COMPLETED):
+        raise InterviewNotAvailableError("Your interview window has closed.")
+    if live_status != CampaignStatus.ACTIVE:
+        raise InterviewNotAvailableError("Your interview is not currently available.")
+
+    # 9. Employee has not already completed the interview.
+    if assignment.interview_status == CampaignInterviewStatus.COMPLETED:
+        raise InterviewAlreadyCompletedError()
+
+    # All checks passed — create the session if needed, or resume it.
+    session = interview_repo.get_by_employee_and_campaign(db, employee_id, campaign.id)
+    if session is None:
+        session = InterviewSession(
+            id=uuid.uuid4(),
+            company_id=company_id,
+            employee_id=employee_id,
+            campaign_id=campaign.id,
+            status=InterviewSessionStatus.NOT_STARTED,
+        )
+        db.add(session)
+        db.flush()
