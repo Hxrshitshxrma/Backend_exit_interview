@@ -108,3 +108,38 @@ def _send_via_ses(to_email: str, subject: str, body: str) -> EmailSendResult:
     except Exception as exc:  # pragma: no cover - network dependent
         logger.exception("SES send failed for %s", to_email)
         return EmailSendResult(success=False, provider_response=str(exc))
+
+
+# ---------------------------------------------------------------------
+# Conceptual methods used by business logic
+# ---------------------------------------------------------------------
+def send_invitation(to_email: str, employee_name: str, campaign_name: str, access_url: str) -> EmailSendResult:
+    subject = f"You're invited: {campaign_name} exit interview"
+    body = (
+        f"<p>Hi {employee_name},</p>"
+        f"<p>You've been invited to complete your exit interview for <b>{campaign_name}</b>.</p>"
+        f'<p><a href="{access_url}">Click here to begin</a>.</p>'
+        f"<p>This link is unique to you — please don't share it.</p>"
+    )
+    return _send_raw(to_email, subject, body)
+
+
+def send_reminder(to_email: str, employee_name: str, campaign_name: str, access_url: str, end_at: str) -> EmailSendResult:
+    subject = f"Reminder: complete your {campaign_name} exit interview"
+    body = (
+        f"<p>Hi {employee_name},</p>"
+        f"<p>This is a reminder that your exit interview for <b>{campaign_name}</b> "
+        f"is still pending, and closes on {end_at}.</p>"
+        f'<p><a href="{access_url}">Click here to complete it</a>.</p>'
+    )
+    return _send_raw(to_email, subject, body)
+
+
+def send_completion_confirmation(to_email: str, employee_name: str, campaign_name: str) -> EmailSendResult:
+    subject = f"Thank you for completing your {campaign_name} exit interview"
+    body = f"<p>Hi {employee_name},</p><p>Thanks for completing your exit interview. We appreciate your feedback.</p>"
+    return _send_raw(to_email, subject, body)
+
+
+def send_hr_notification(to_email: str, subject: str, message: str) -> EmailSendResult:
+    return _send_raw(to_email, subject, f"<p>{message}</p>")
