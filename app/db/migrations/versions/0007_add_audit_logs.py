@@ -40,3 +40,12 @@ def upgrade() -> None:
     # Common access pattern: "show me the recent activity for this company",
     # ordered by time.
     op.create_index("ix_audit_logs_company_created", "audit_logs", ["company_id", "created_at"])
+
+
+def downgrade() -> None:
+    op.drop_index("ix_audit_logs_company_created", table_name="audit_logs")
+    op.drop_index("ix_audit_logs_resource_id", table_name="audit_logs")
+    op.drop_index("ix_audit_logs_action", table_name="audit_logs")
+    op.drop_index("ix_audit_logs_user_id", table_name="audit_logs")
+    op.drop_index("ix_audit_logs_company_id", table_name="audit_logs")
+    op.drop_table("audit_logs")
