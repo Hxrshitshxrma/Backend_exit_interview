@@ -116,3 +116,42 @@ def upgrade() -> None:
     op.create_index("ix_email_logs_company_id", "email_logs", ["company_id"])
     op.create_index("ix_email_logs_campaign_id", "email_logs", ["campaign_id"])
     op.create_index("ix_email_logs_employee_id", "email_logs", ["employee_id"])
+
+    op.create_table(
+        "interview_sessions",
+        sa.Column("id", postgresql.UUID(as_uuid=True), primary_key=True),
+        sa.Column("company_id", postgresql.UUID(as_uuid=True), sa.ForeignKey("companies.id", ondelete="CASCADE"), nullable=False),
+        sa.Column("employee_id", postgresql.UUID(as_uuid=True), sa.ForeignKey("employees.id", ondelete="CASCADE"), nullable=False),
+        sa.Column("campaign_id", postgresql.UUID(as_uuid=True), sa.ForeignKey("campaigns.id", ondelete="CASCADE"), nullable=False),
+        sa.Column("ai_session_id", sa.String(length=255), nullable=True),
+        sa.Column("status", interview_session_status_enum, nullable=False, server_default="NOT_STARTED"),
+        sa.Column("started_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("completed_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
+        sa.UniqueConstraint("employee_id", "campaign_id", name="uq_interview_session_employee_campaign"),
+    )
+    op.create_index("ix_interview_sessions_company_id", "interview_sessions", ["company_id"])
+    op.create_index("ix_interview_sessions_employee_id", "interview_sessions", ["employee_id"])
+    op.create_index("ix_interview_sessions_campaign_id", "interview_sessions", ["campaign_id"])
+    op.create_index("ix_interview_sessions_ai_session_id", "interview_sessions", ["ai_session_id"])
+
+
+def downgrade() -> None:
+    op.drop_table("interview_sessions")
+    op.drop_table("email_logs")
+    op.drop_table("employee_invitations")
+    op.drop_table("campaign_employees")
+    op.drop_table("campaigns")
+
+    bind = op.get_bind()
+    for enum_type in (
+        interview_session_status_enum,
+        email_status_enum,
+        email_type_enum,
+        invitation_token_status_enum,
+        campaign_interview_status_enum,
+        invitation_status_enum,
+        campaign_status_enum,
+    ):
+        enum_type.drop(bind, checkfirst=True)
