@@ -57,3 +57,26 @@ def upgrade() -> None:
     op.create_index("ix_employees_email", "employees", ["email"])
     op.create_index("ix_employees_employee_id", "employees", ["employee_id"])
     op.create_index("ix_employees_department", "employees", ["department"])
+
+    # Now that `employees` exists, add the deferred FK constraint from
+    # users.employee_id -> employees.id (declared as a bare column in the
+    # Phase 1 migration to avoid a forward reference).
+    op.create_foreign_key(
+        "fk_users_employee_id_employees",
+        "users",
+        "employees",
+        ["employee_id"],
+        ["id"],
+        ondelete="SET NULL",
+    )
+
+
+def downgrade() -> None:
+    op.drop_constraint("fk_users_employee_id_employees", "users", type_="foreignkey")
+
+    op.drop_index("ix_employees_department", table_name="employees")
+    op.drop_index("ix_employees_employee_id", table_name="employees")
+    op.drop_index("ix_employees_email", table_name="employees")
+    op.drop_index("ix_employees_company_id", table_name="employees")
+    op.drop_table("employees")
+    employee_status_enum.drop(op.get_bind(), checkfirst=True)
