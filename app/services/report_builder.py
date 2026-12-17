@@ -97,3 +97,40 @@ def build_pdf_report(
     )
     story.append(dept_table)
     story.append(Spacer(1, 0.25 * inch))
+
+    for heading, items, label_key in (
+        ("Common Exit Reasons", analytics.common_exit_reasons, "reason"),
+        ("Common Themes", analytics.common_themes, "theme"),
+        ("Recommendations", analytics.recommendations, "recommendation"),
+    ):
+        story.append(Paragraph(heading, styles["Heading2"]))
+        if items:
+            rows = [[label_key.capitalize(), "Mentions"]] + [[i.label, str(i.count)] for i in items]
+            t = Table(rows, colWidths=[4.5 * inch, 1.5 * inch])
+            t.setStyle(
+                TableStyle(
+                    [
+                        ("GRID", (0, 0), (-1, -1), 0.5, colors.grey),
+                        ("BACKGROUND", (0, 0), (-1, 0), colors.whitesmoke),
+                        ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+                    ]
+                )
+            )
+            story.append(t)
+        else:
+            story.append(Paragraph("No data available.", styles["Normal"]))
+        story.append(Spacer(1, 0.2 * inch))
+
+    story.append(Paragraph("Key Comments", styles["Heading2"]))
+    if analytics.key_comments:
+        for comment in analytics.key_comments:
+            story.append(Paragraph(f"“{comment}”", styles["Normal"]))
+            story.append(Spacer(1, 0.08 * inch))
+    else:
+        story.append(
+            Paragraph(
+                "Withheld: not enough completed interviews yet to share comments without risking "
+                "identifying an individual respondent.",
+                styles["Italic"],
+            )
+        )
