@@ -73,3 +73,38 @@ def verify_clerk_token(token: str) -> ClerkClaims:
             raise UnauthorizedError(
                 "Authentication is not configured (missing CLERK_JWKS_URL or CLERK_JWT_KEY)."
             )
+
+        payload = jwt.decode(token, signing_key, **decode_kwargs)
+    except jwt.ExpiredSignatureError as exc:
+        raise UnauthorizedError("Authentication token has expired.") from exc
+    except jwt.PyJWTError as exc:
+        raise UnauthorizedError("Invalid authentication token.") from exc
+
+    clerk_user_id = payload.get("sub")
+    if not clerk_user_id:
+        raise UnauthorizedError("Authentication token is missing a subject claim.")
+
+    email = payload.get("email") or _extract_email_from_claims(payload)
+
+    return ClerkClaims(clerk_user_id=clerk_user_id, email=email, raw=payload)
+
+
+def _extract_email_from_claims(payload: dict[str, Any]) -> str | None:
+    # Clerk session tokens don't always embed email directly depending on
+    # template configuration; custom JWT templates may nest it differently.
+    for key in ("email_address", "primary_email_address"):
+        if key in payload:
+            return payload[key]
+    return None
+
+
+def verify_internal_webhook_secret(provided_secret: str | None) -> None:
+    """
+    Used to authenticate inbound calls from the existing AI Interview
+    service (e.g. the interview-completed webhook). This is a simple shared
+    secret check — never expose AI_INTERNAL_WEBHOOK_SECRET to the frontend.
+    """
+    if not settings.AI_INTERNAL_WEBHOOK_SECRET:
+        raise UnauthorizedError("Internal webhook is not configured.")
+    if not provided_secret or provided_secret != settings.AI_INTERNAL_WEBHOOK_SECRET:
+        raise UnauthorizedError("Invalid internal webhook credentials.")
