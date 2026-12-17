@@ -69,3 +69,38 @@ def test_employee_update_and_delete(client, mock_clerk_user):
 
     gone = client.get(f"/api/v1/hr/employees/{created['id']}", headers=headers)
     assert gone.status_code == 404
+
+
+def test_list_employees_search_filter_and_pagination(client, mock_clerk_user):
+    headers = register_hr(client, mock_clerk_user, "clerk_hr_5", "Zeta Corp", "hr5@zeta.com")
+
+    _create_employee(client, headers, employee_id="E1", email="e1@zeta.com", name="Priya Singh", department="Sales")
+    _create_employee(client, headers, employee_id="E2", email="e2@zeta.com", name="Raj Kumar", department="Engineering")
+    _create_employee(client, headers, employee_id="E3", email="e3@zeta.com", name="Priya Patel", department="Sales")
+
+    all_items = client.get("/api/v1/hr/employees", headers=headers)
+    assert all_items.status_code == 200
+    assert all_items.json()["total"] == 3
+
+    by_dept = client.get("/api/v1/hr/employees?department=Sales", headers=headers)
+    assert by_dept.json()["total"] == 2
+
+    by_search = client.get("/api/v1/hr/employees?search=priya", headers=headers)
+    assert by_search.json()["total"] == 2
+
+    paged = client.get("/api/v1/hr/employees?page=1&limit=2", headers=headers)
+    assert len(paged.json()["items"]) == 2
+    assert paged.json()["total"] == 3
+
+
+def test_employee_role_cannot_access_hr_employee_endpoints(client, mock_clerk_user, db_session):
+    headers = register_hr(client, mock_clerk_user, "clerk_hr_6", "Theta LLC", "hr6@theta.com")
+    me = client.get("/api/v1/me", headers=headers).json()
+
+    create_employee_user(db_session, me["company_id"], "clerk_employee_6", "worker@theta.com")
+    db_session.flush()
+
+    mock_clerk_user("clerk_employee_6")
+    response = client.get("/api/v1/hr/employees", headers=auth_header("token-clerk_employee_6"))
+    assert response.status_code == 403
+    assert response.json()["error"]["code"] == "FORBIDDEN"
