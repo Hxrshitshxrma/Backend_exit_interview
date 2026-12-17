@@ -104,3 +104,39 @@ def test_employee_role_cannot_access_hr_employee_endpoints(client, mock_clerk_us
     response = client.get("/api/v1/hr/employees", headers=auth_header("token-clerk_employee_6"))
     assert response.status_code == 403
     assert response.json()["error"]["code"] == "FORBIDDEN"
+
+
+def test_company_a_cannot_access_company_b_employee(client, mock_clerk_user):
+    headers_a = register_hr(client, mock_clerk_user, "clerk_hr_7a", "Iota Co", "hr@iota.com")
+    created_a = _create_employee(client, headers_a, employee_id="A1", email="a1@iota.com").json()
+
+    headers_b = register_hr(client, mock_clerk_user, "clerk_hr_7b", "Kappa Co", "hr@kappa.com")
+
+    # Company B's HR tries to read/update/delete Company A's employee by ID.
+    get_resp = client.get(f"/api/v1/hr/employees/{created_a['id']}", headers=headers_b)
+    assert get_resp.status_code == 404
+
+    put_resp = client.put(
+        f"/api/v1/hr/employees/{created_a['id']}", json={"department": "Hacked"}, headers=headers_b
+    )
+    assert put_resp.status_code == 404
+
+    delete_resp = client.delete(f"/api/v1/hr/employees/{created_a['id']}", headers=headers_b)
+    assert delete_resp.status_code == 404
+
+
+def test_dashboard_reflects_employee_counts(client, mock_clerk_user):
+    headers = register_hr(client, mock_clerk_user, "clerk_hr_8", "Lambda Inc", "hr8@lambda.com")
+
+    _create_employee(client, headers, employee_id="D1", email="d1@lambda.com", status="INTERVIEW_COMPLETED")
+    _create_employee(client, headers, employee_id="D2", email="d2@lambda.com", status="INTERVIEW_PENDING")
+    _create_employee(client, headers, employee_id="D3", email="d3@lambda.com", status="ACTIVE")
+
+    dashboard = client.get("/api/v1/hr/dashboard", headers=headers)
+    assert dashboard.status_code == 200
+    body = dashboard.json()
+    assert body["total_employees"] == 3
+    assert body["total_interviews"] == 2  # PENDING + COMPLETED count as "entered the interview flow"
+    assert body["completed_interviews"] == 1
+    assert body["pending_interviews"] == 1
+    assert body["completion_rate"] == 50.0
