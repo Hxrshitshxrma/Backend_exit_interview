@@ -41,3 +41,40 @@ def create_employee(
     )
     db.add(employee)
     db.flush()
+
+    audit_service.log(
+        db,
+        company_id=company_id,
+        user_id=actor_user_id,
+        action=AuditAction.EMPLOYEE_CREATED,
+        resource_type="employee",
+        resource_id=employee.id,
+        extra_data={"employee_code": employee.employee_id},
+    )
+    return employee
+
+
+def get_employee_or_404(db: Session, company_id: uuid.UUID, employee_pk: uuid.UUID) -> Employee:
+    employee = repo.get_by_id(db, company_id, employee_pk)
+    if employee is None:
+        # Deliberately 404 rather than 403 here: acknowledging that an
+        # employee ID exists (just "not yours") would leak cross-tenant
+        # information. From the caller's perspective a resource in another
+        # company simply does not exist.
+        raise NotFoundError("Employee not found.")
+    return employee
+
+
+def list_employees(
+    db: Session,
+    company_id: uuid.UUID,
+    *,
+    search: str | None,
+    department: str | None,
+    status: EmployeeStatus | None,
+    page: int,
+    limit: int,
+) -> tuple[list[Employee], int]:
+    return repo.list_paginated(
+        db, company_id, search=search, department=department, status=status, page=page, limit=limit
+    )
