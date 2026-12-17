@@ -79,3 +79,31 @@ def get_employee(
 ) -> EmployeeResponse:
     employee = employee_service.get_employee_or_404(db, tenant.company_id, employee_pk)
     return EmployeeResponse.model_validate(employee)
+
+
+@router.put(
+    "/{employee_pk}",
+    response_model=EmployeeResponse,
+    summary="Update an employee",
+)
+def update_employee(
+    employee_pk: uuid.UUID,
+    payload: EmployeeUpdateRequest,
+    db: Session = Depends(get_db),
+    tenant: TenantContext = Depends(get_tenant_context),
+) -> EmployeeResponse:
+    employee = employee_service.update_employee(db, tenant.company_id, employee_pk, payload, tenant.user.id)
+    return EmployeeResponse.model_validate(employee)
+
+
+@router.delete(
+    "/{employee_pk}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Delete an employee",
+)
+def delete_employee(
+    employee_pk: uuid.UUID,
+    db: Session = Depends(get_db),
+    tenant: TenantContext = Depends(get_tenant_context),
+) -> None:
+    employee_service.delete_employee(db, tenant.company_id, employee_pk, tenant.user.id)
