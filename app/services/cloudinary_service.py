@@ -40,3 +40,36 @@ def _ensure_configured() -> bool:
         )
         _configured = True
     return True
+
+
+def upload_file(
+    file_bytes: bytes,
+    *,
+    folder: str,
+    public_id: str | None = None,
+    resource_type: str = "raw",
+) -> str | None:
+    """
+    Upload a file as a PRIVATE, authenticated Cloudinary resource.
+
+    Returns the Cloudinary public_id on success, or None if Cloudinary is
+    not configured (caller should treat this as "archival skipped", not as
+    an error — the import/report itself must not fail because of it).
+    """
+    if not _ensure_configured():
+        logger.warning("Cloudinary is not configured; skipping file archival for %s", folder)
+        return None
+
+    import cloudinary.uploader
+
+    stream: BinaryIO = io.BytesIO(file_bytes)
+    result = cloudinary.uploader.upload(
+        stream,
+        folder=folder,
+        public_id=public_id,
+        resource_type=resource_type,
+        type="authenticated",  # never publicly accessible without a signed URL
+        overwrite=False,
+        unique_filename=True,
+    )
+    return result.get("public_id")
