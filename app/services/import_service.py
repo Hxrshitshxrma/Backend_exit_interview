@@ -145,3 +145,38 @@ def confirm_import(
                 )
             )
             continue
+
+        last_working_date_value = None
+        if row["last_working_date"]:
+            last_working_date_value = date.fromisoformat(row["last_working_date"])
+
+        employee = Employee(
+            id=uuid.uuid4(),
+            company_id=company_id,
+            name=row["name"],
+            email=row["email"],
+            employee_id=row["employee_id"],
+            department=row["department"],
+            designation=row["designation"],
+            last_working_date=last_working_date_value,
+            status=EmployeeStatus.ACTIVE,
+        )
+        db.add(employee)
+        created_count += 1
+
+    employee_import.status = ImportStatus.CONFIRMED
+    employee_import.confirmed_at = datetime.now(timezone.utc)
+    db.add(employee_import)
+    db.flush()
+
+    audit_service.log(
+        db,
+        company_id=company_id,
+        user_id=actor_user_id,
+        action=AuditAction.EMPLOYEE_IMPORT_CONFIRMED,
+        resource_type="employee_import",
+        resource_id=import_id,
+        extra_data={"created_count": created_count, "skipped_count": len(skip_errors)},
+    )
+
+    return created_count, len(skip_errors), skip_errors
