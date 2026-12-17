@@ -178,3 +178,47 @@ def update_campaign(
         for employee in employees:
             if employee.id not in existing_by_employee:
                 db.add(CampaignEmployee(id=uuid.uuid4(), campaign_id=campaign.id, employee_id=employee.id))
+
+        db.flush()
+        db.refresh(campaign)
+        if campaign.status == CampaignStatus.DRAFT and employees:
+            campaign.status = CampaignStatus.SCHEDULED
+
+    db.add(campaign)
+    db.flush()
+    db.refresh(campaign)
+    campaign = refresh_status(db, campaign)
+
+    audit_service.log(
+        db,
+        company_id=company_id,
+        user_id=actor_user_id,
+        action=AuditAction.CAMPAIGN_UPDATED,
+        resource_type="campaign",
+        resource_id=campaign.id,
+        extra_data={"new_status": campaign.status.value},
+    )
+    return campaign
+
+
+def delete_campaign(
+    db: Session, company_id: uuid.UUID, campaign_id: uuid.UUID, actor_user_id: uuid.UUID | None = None
+) -> None:
+    campaign = get_campaign_or_404(db, company_id, campaign_id)
+
+    if campaign.status == CampaignStatus.DRAFT:
+        db.delete(campaign)
+    else:
+        campaign.status = CampaignStatus.CANCELLED
+        db.add(campaign)
+    db.flush()
+
+    audit_service.log(
+        db,
+        company_id=company_id,
+        user_id=actor_user_id,
+        action=AuditAction.CAMPAIGN_DELETED,
+        resource_type="campaign",
+        resource_id=campaign_id,
+        extra_data={},
+    )
