@@ -42,3 +42,57 @@ def test_invitations_skip_already_invited_by_default(client, mock_clerk_user):
     headers = register_hr(client, mock_clerk_user, "clerk_inv_2", "Orbit Inc", "hr@orbit.com")
     emp = create_employee(client, headers, employee_id="O1", email="o1@orbit.com")
     campaign = _create_active_campaign(client, headers, [emp["id"]])
+
+    first = client.post(f"/api/v1/hr/campaigns/{campaign['id']}/invitations", json={}, headers=headers)
+    assert first.json()["sent_count"] == 1
+
+    second = client.post(f"/api/v1/hr/campaigns/{campaign['id']}/invitations", json={}, headers=headers)
+    assert second.json()["sent_count"] == 0
+    assert second.json()["skipped_count"] == 0  # nothing eligible -> empty target set, not "skipped"
+    assert second.json()["results"] == []
+
+
+def test_invitations_can_be_explicitly_resent(client, mock_clerk_user):
+    headers = register_hr(client, mock_clerk_user, "clerk_inv_3", "Pulse Inc", "hr@pulse.com")
+    emp = create_employee(client, headers, employee_id="P1", email="p1@pulse.com")
+    campaign = _create_active_campaign(client, headers, [emp["id"]])
+
+    client.post(f"/api/v1/hr/campaigns/{campaign['id']}/invitations", json={}, headers=headers)
+    resend = client.post(
+        f"/api/v1/hr/campaigns/{campaign['id']}/invitations",
+        json={"employee_ids": [emp["id"]]},
+        headers=headers,
+    )
+    assert resend.json()["sent_count"] == 1
+
+
+def test_reminders_only_go_to_eligible_employees(client, mock_clerk_user):
+    headers = register_hr(client, mock_clerk_user, "clerk_inv_4", "Quartz Inc", "hr@quartz.com")
+    emp1 = create_employee(client, headers, employee_id="Q1", email="q1@quartz.com")
+    emp2 = create_employee(client, headers, employee_id="Q2", email="q2@quartz.com")
+    campaign = _create_active_campaign(client, headers, [emp1["id"], emp2["id"]])
+
+    # Reminder before any invitation was ever sent -> nobody eligible.
+    before = client.post(f"/api/v1/hr/campaigns/{campaign['id']}/reminders", json={}, headers=headers)
+    assert before.json()["sent_count"] == 0
+    assert all(r["status"] == "SKIPPED" for r in before.json()["results"])
+
+    client.post(f"/api/v1/hr/campaigns/{campaign['id']}/invitations", json={}, headers=headers)
+    after = client.post(f"/api/v1/hr/campaigns/{campaign['id']}/reminders", json={}, headers=headers)
+    assert after.json()["sent_count"] == 2
+
+
+def test_invitations_rejected_for_expired_campaign(client, mock_clerk_user):
+    headers = register_hr(client, mock_clerk_user, "clerk_inv_5", "Rune Inc", "hr@rune.com")
+    emp = create_employee(client, headers, employee_id="R1", email="r1@rune.com")
+    now = datetime.now(timezone.utc)
+    campaign = client.post(
+        "/api/v1/hr/campaigns",
+        json={
+            "name": "Already over",
+            "start_at": _iso(now - timedelta(days=10)),
+            "end_at": _iso(now - timedelta(days=1)),
+            "employee_ids": [emp["id"]],
+        },
+        headers=headers,
+    ).json()
