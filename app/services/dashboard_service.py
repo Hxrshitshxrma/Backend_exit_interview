@@ -25,3 +25,27 @@ _INTERVIEW_ENTERED_STATUSES = [
     EmployeeStatus.INTERVIEW_IN_PROGRESS,
     EmployeeStatus.INTERVIEW_COMPLETED,
 ]
+
+
+def get_hr_dashboard(db: Session, company_id: uuid.UUID) -> HRDashboardResponse:
+    total_employees = repo.count_by_company(db, company_id)
+    total_interviews = repo.count_by_status(db, company_id, _INTERVIEW_ENTERED_STATUSES)
+    completed_interviews = repo.count_by_status(db, company_id, [EmployeeStatus.INTERVIEW_COMPLETED])
+    pending_interviews = repo.count_by_status(db, company_id, [EmployeeStatus.INTERVIEW_PENDING])
+    # Expiry is a function of campaign end-date, which doesn't exist until
+    # Phase 4 — reported as 0 until then rather than guessed.
+    expired_interviews = 0
+
+    completion_rate = (
+        round((completed_interviews / total_interviews) * 100, 1) if total_interviews > 0 else 0.0
+    )
+
+    return HRDashboardResponse(
+        total_employees=total_employees,
+        total_interviews=total_interviews,
+        completed_interviews=completed_interviews,
+        pending_interviews=pending_interviews,
+        expired_interviews=expired_interviews,
+        completion_rate=completion_rate,
+        active_campaigns=0,
+    )
