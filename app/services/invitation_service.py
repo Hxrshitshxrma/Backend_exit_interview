@@ -41,3 +41,44 @@ def _build_access_url(raw_token: str) -> str:
 def _issue_invitation_token(db: Session, company_id: uuid.UUID, employee_id: uuid.UUID, campaign_id: uuid.UUID) -> str:
     # Only one valid (PENDING) token per employee+campaign at a time.
     invitation_repo.revoke_pending_for_employee_campaign(db, employee_id, campaign_id)
+
+    raw_token = secrets.token_urlsafe(32)
+    invitation = EmployeeInvitation(
+        id=uuid.uuid4(),
+        company_id=company_id,
+        employee_id=employee_id,
+        campaign_id=campaign_id,
+        token_hash=_hash_token(raw_token),
+        status=InvitationTokenStatus.PENDING,
+        expires_at=datetime.now(timezone.utc) + timedelta(days=settings.INVITATION_TOKEN_EXPIRY_DAYS),
+    )
+    db.add(invitation)
+    db.flush()
+    return raw_token
+
+
+def _log_email(
+    db: Session,
+    company_id: uuid.UUID,
+    *,
+    campaign_id: uuid.UUID | None,
+    employee_id: uuid.UUID | None,
+    email_type: EmailType,
+    recipient_email: str,
+    subject: str,
+    result,
+) -> None:
+    db.add(
+        EmailLog(
+            id=uuid.uuid4(),
+            company_id=company_id,
+            campaign_id=campaign_id,
+            employee_id=employee_id,
+            email_type=email_type,
+            recipient_email=recipient_email,
+            subject=subject,
+            status=EmailStatus.SENT if result.success else EmailStatus.FAILED,
+            provider_response=result.provider_response,
+        )
+    )
+
