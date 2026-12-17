@@ -1,0 +1,56 @@
+"""
+Interview completion.
+
+Triggered exclusively by the internal webhook (`app/api/v1/internal/ai_callbacks.py`),
+authenticated by shared secret rather than a Clerk token — the AI service
+has no Clerk identity. This function derives the company/employee/campaign
+entirely from the InterviewSession the ai_session_id points to; nothing
+here trusts a company_id/employee_id if the webhook payload ever included
+one (it doesn't, by design).
+"""
+from __future__ import annotations
+
+import logging
+import uuid
+from datetime import datetime, timezone
+
+from sqlalchemy.orm import Session
+
+from app.core.exceptions import NotFoundError
+from app.models.campaign_employee import CampaignInterviewStatus
+from app.models.email_log import EmailLog, EmailStatus, EmailType
+from app.models.employee import Employee, EmployeeStatus
+from app.models.interview_result import InterviewResult
+from app.models.interview_session import InterviewSession, InterviewSessionStatus
+from app.models.user import User, UserRole
+from app.repositories import campaign_repository as campaign_repo
+from app.repositories import interview_repository as interview_repo
+from app.schemas.interview_completion import InterviewCompletedWebhookRequest
+from app.services import email_service
+from app.services import audit_service
+from app.services.audit_service import AuditAction
+
+logger = logging.getLogger(__name__)
+
+
+def _notify_hr_admins(db: Session, company_id: uuid.UUID, employee_name: str, campaign_name: str) -> None:
+    admins = db.query(User).filter(User.company_id == company_id, User.role == UserRole.HR_ADMIN).all()
+    for admin in admins:
+        result = email_service.send_hr_notification(
+            admin.email,
+            f"Exit interview completed: {campaign_name}",
+            f"{employee_name} has completed their exit interview for {campaign_name}.",
+        )
+        db.add(
+            EmailLog(
+                id=uuid.uuid4(),
+                company_id=company_id,
+                campaign_id=None,
+                employee_id=None,
+                email_type=EmailType.HR_NOTIFICATION,
+                recipient_email=admin.email,
+                subject=f"Exit interview completed: {campaign_name}",
+                status=EmailStatus.SENT if result.success else EmailStatus.FAILED,
+                provider_response=result.provider_response,
+            )
+        )
