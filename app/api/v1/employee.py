@@ -84,3 +84,27 @@ def get_interview_status(
     return InterviewStatusResponse(
         status=result["status"], interview_session_id=result["session_id"], completed_at=result["completed_at"]
     )
+
+
+@router.post(
+    "/interview/start",
+    response_model=InterviewStartResponse,
+    summary="Start (or resume) the authenticated employee's interview",
+    description=(
+        "Re-validates every access condition server-side (campaign assignment, active "
+        "window, not already completed, not disabled) before ever contacting the AI "
+        "interview service. See INTERVIEW START LOGIC in the API contract."
+    ),
+)
+def start_interview(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_employee),
+) -> InterviewStartResponse:
+    _require_linked_employee_id(current_user)
+    session, interview_url = interview_service.start_interview(db, current_user.company_id, current_user.employee_id)
+    return InterviewStartResponse(
+        interview_id=session.id,
+        session_id=session.ai_session_id,
+        status=session.status,
+        interview_url=interview_url,
+    )
