@@ -178,3 +178,45 @@ def build_excel_report(
         summary.write(row, 0, label, header_fmt)
         summary.write(row, 1, value, cell_fmt)
         row += 1
+
+    dept_sheet = workbook.add_worksheet("Departments")
+    dept_sheet.set_column(0, 4, 20)
+    headers = ["Department", "Assigned", "Completed", "Participation (%)", "Avg. Satisfaction"]
+    for col, h in enumerate(headers):
+        dept_sheet.write(0, col, h, header_fmt)
+    sat_by_dept = {d.department: d for d in analytics.department_satisfaction}
+    for i, dept in enumerate(analytics.department_participation, start=1):
+        sat = sat_by_dept.get(dept.department)
+        dept_sheet.write(i, 0, dept.department, cell_fmt)
+        dept_sheet.write(i, 1, dept.assigned_count, cell_fmt)
+        dept_sheet.write(i, 2, dept.completed_count, cell_fmt)
+        dept_sheet.write(i, 3, dept.participation_rate, cell_fmt)
+        dept_sheet.write(i, 4, sat.average_satisfaction if sat and sat.average_satisfaction is not None else "N/A", cell_fmt)
+
+    for sheet_name, items, label_header in (
+        ("Exit Reasons", analytics.common_exit_reasons, "Reason"),
+        ("Themes", analytics.common_themes, "Theme"),
+        ("Recommendations", analytics.recommendations, "Recommendation"),
+    ):
+        sheet = workbook.add_worksheet(sheet_name)
+        sheet.set_column(0, 0, 40)
+        sheet.set_column(1, 1, 12)
+        sheet.write(0, 0, label_header, header_fmt)
+        sheet.write(0, 1, "Mentions", header_fmt)
+        for i, item in enumerate(items, start=1):
+            sheet.write(i, 0, item.label, cell_fmt)
+            sheet.write(i, 1, item.count, cell_fmt)
+
+    comments_sheet = workbook.add_worksheet("Key Comments")
+    comments_sheet.set_column(0, 0, 80)
+    comments_sheet.write(0, 0, "Comment", header_fmt)
+    if analytics.key_comments:
+        for i, comment in enumerate(analytics.key_comments, start=1):
+            comments_sheet.write(i, 0, comment, cell_fmt)
+    else:
+        comments_sheet.write(
+            1, 0, "Withheld: not enough completed interviews yet to share comments without risking identification."
+        )
+
+    workbook.close()
+    return buffer.getvalue()
