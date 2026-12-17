@@ -46,3 +46,56 @@ def _validate_employee_ids(db: Session, company_id: uuid.UUID, employee_ids: lis
             "One or more employee_ids are invalid or do not belong to your company: " + ", ".join(missing)
         )
     return found
+
+
+def compute_status(campaign: Campaign, now: datetime | None = None) -> CampaignStatus:
+    """Pure function: derive the *display* status without mutating anything."""
+    now = now or datetime.now(timezone.utc)
+
+    if campaign.status in (CampaignStatus.CANCELLED, CampaignStatus.DRAFT):
+        return campaign.status
+
+    if now < campaign.start_at:
+        return CampaignStatus.SCHEDULED
+    if now <= campaign.end_at:
+        return CampaignStatus.ACTIVE
+
+    # Past end_at: distinguish COMPLETED (everyone finished) from EXPIRED
+    # (window closed but at least one employee never finished).
+    assignments = campaign.assignments
+    if assignments and all(a.interview_status == CampaignInterviewStatus.COMPLETED for a in assignments):
+        return CampaignStatus.COMPLETED
+    return CampaignStatus.EXPIRED
+
+
+def refresh_status(db: Session, campaign: Campaign) -> Campaign:
+    """Recompute and persist status if it has changed. Call before returning any campaign to a client."""
+    new_status = compute_status(campaign)
+    if new_status != campaign.status:
+        campaign.status = new_status
+        db.add(campaign)
+        db.flush()
+    return campaign
+
+
+def create_campaign(
+    db: Session, company_id: uuid.UUID, created_by: uuid.UUID, payload: CampaignCreateRequest
+) -> Campaign:
+    _validate_schedule(payload.start_at, payload.end_at)
+    employees = _validate_employee_ids(db, company_id, payload.employee_ids)
+
+    initial_status = CampaignStatus.DRAFT if not employees else CampaignStatus.SCHEDULED
+
+    campaign = Campaign(
+        id=uuid.uuid4(),
+        company_id=company_id,
+        name=payload.name,
+        description=payload.description,
+        instructions=payload.instructions,
+        start_at=payload.start_at,
+        end_at=payload.end_at,
+        status=initial_status,
+        created_by=created_by,
+    )
+    db.add(campaign)
+    db.flush()
