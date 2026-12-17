@@ -35,3 +35,31 @@ def test_register_company_twice_for_same_identity_conflicts(client, mock_clerk_u
     )
     assert second.status_code == 409
     assert second.json()["error"]["code"] == "CONFLICT"
+
+
+def test_get_me_returns_profile_after_registration(client, mock_clerk_user):
+    mock_clerk_user("clerk_user_3")
+
+    client.post(
+        "/api/v1/auth/register-company",
+        json={"company_name": "Gamma LLC", "name": "Cara HR", "email": "cara@gamma.com"},
+        headers=auth_header(),
+    )
+
+    me = client.get("/api/v1/me", headers=auth_header())
+    assert me.status_code == 200
+    assert me.json()["email"] == "cara@gamma.com"
+    assert me.json()["role"] == "HR_ADMIN"
+
+
+def test_get_me_without_provisioned_account_is_unauthorized(client, mock_clerk_user):
+    mock_clerk_user("clerk_never_registered")
+
+    response = client.get("/api/v1/me", headers=auth_header())
+    assert response.status_code == 401
+    assert response.json()["error"]["code"] == "UNAUTHORIZED"
+
+
+def test_get_me_without_token_is_unauthorized(client):
+    response = client.get("/api/v1/me")
+    assert response.status_code == 401
