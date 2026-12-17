@@ -48,3 +48,27 @@ def test_upload_csv_with_bad_rows_reports_errors_and_still_stages_good_rows(clie
     assert "name" in fields_with_errors
     assert "email" in fields_with_errors
     assert "last_working_date" in fields_with_errors
+
+
+def test_confirm_import_creates_only_valid_rows(client, mock_clerk_user):
+    headers = register_hr(client, mock_clerk_user, "clerk_imp_3", "Pulse Co", "hr@pulse.com")
+
+    rows = (
+        "Dana Lee,dana@pulse.com,EMP010,Engineering,SWE,2026-09-30\n"
+        "Evan Ray,evan@pulse.com,EMP011,Sales,Rep,2026-10-01\n"
+    )
+    upload = client.post("/api/v1/hr/employees/import", files=_csv_file(rows), headers=headers)
+    import_id = upload.json()["import_id"]
+
+    confirm = client.post(f"/api/v1/hr/employees/imports/{import_id}/confirm", headers=headers)
+    assert confirm.status_code == 200
+    body = confirm.json()
+    assert body["created_count"] == 2
+    assert body["skipped_count"] == 0
+
+    listing = client.get("/api/v1/hr/employees", headers=headers)
+    assert listing.json()["total"] == 2
+
+
+def test_confirm_import_twice_conflicts(client, mock_clerk_user):
+    headers = register_hr(client, mock_clerk_user, "clerk_imp_4", "Quartz Inc", "hr@quartz.com")
