@@ -52,3 +52,48 @@ def build_pdf_report(
         table.setStyle(TableStyle([("GRID", (0, 0), (-1, -1), 0.5, colors.grey), ("FONTNAME", (0, 0), (0, -1), "Helvetica-Bold")]))
         story.append(table)
         story.append(Spacer(1, 0.25 * inch))
+
+    story.append(Paragraph("Participation & Completion", styles["Heading2"]))
+    story.append(
+        Table(
+            [
+                ["Total Assigned", str(analytics.total_assigned)],
+                ["Total Completed", str(analytics.total_completed)],
+                ["Completion Rate", f"{analytics.completion_rate}%"],
+                [
+                    "Overall Satisfaction",
+                    f"{analytics.overall_satisfaction}/10" if analytics.overall_satisfaction is not None else "N/A",
+                ],
+            ],
+            colWidths=[2.5 * inch, 4 * inch],
+            style=TableStyle([("GRID", (0, 0), (-1, -1), 0.5, colors.grey)]),
+        )
+    )
+    story.append(Spacer(1, 0.25 * inch))
+
+    story.append(Paragraph("Department Analysis", styles["Heading2"]))
+    dept_data = [["Department", "Assigned", "Completed", "Participation", "Avg. Satisfaction"]]
+    sat_by_dept = {d.department: d for d in analytics.department_satisfaction}
+    for dept in analytics.department_participation:
+        sat = sat_by_dept.get(dept.department)
+        dept_data.append(
+            [
+                dept.department,
+                str(dept.assigned_count),
+                str(dept.completed_count),
+                f"{dept.participation_rate}%",
+                f"{sat.average_satisfaction}/10" if sat and sat.average_satisfaction is not None else "N/A",
+            ]
+        )
+    dept_table = Table(dept_data, colWidths=[1.6 * inch] * 5)
+    dept_table.setStyle(
+        TableStyle(
+            [
+                ("GRID", (0, 0), (-1, -1), 0.5, colors.grey),
+                ("BACKGROUND", (0, 0), (-1, 0), colors.whitesmoke),
+                ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+            ]
+        )
+    )
+    story.append(dept_table)
+    story.append(Spacer(1, 0.25 * inch))
