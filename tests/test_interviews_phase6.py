@@ -77,3 +77,50 @@ def test_start_interview_happy_path_uses_ai_stub(client, mock_clerk_user, db_ses
 
     status_resp = client.get("/api/v1/employee/interview/status", headers=employee_headers)
     assert status_resp.json()["status"] == "IN_PROGRESS"
+
+
+def test_start_interview_is_idempotent(client, mock_clerk_user, db_session, monkeypatch):
+    _, _, _, employee_headers = _onboard_employee_with_active_campaign(
+        client,
+        mock_clerk_user,
+        db_session,
+        monkeypatch,
+        clerk_hr_id="clerk_iv_2_hr",
+        clerk_employee_id="clerk_iv_2_emp",
+        company_name="Vertex Co",
+        hr_email="hr@vertex.com",
+        employee_email="emp@vertex.com",
+        start_offset=timedelta(minutes=-1),
+        end_offset=timedelta(hours=1),
+    )
+
+    first = client.post("/api/v1/employee/interview/start", headers=employee_headers)
+    assert first.status_code == 200
+    first_body = first.json()
+    assert first_body["session_id"].startswith("stub-")
+
+    second = client.post("/api/v1/employee/interview/start", headers=employee_headers)
+    assert second.status_code == 200
+    second_body = second.json()
+
+    # Resuming an already IN_PROGRESS session must return the SAME
+    # interview_id/session_id rather than creating a second AI session.
+    assert second_body["interview_id"] == first_body["interview_id"]
+    assert second_body["session_id"] == first_body["session_id"]
+    assert second_body["status"] == "IN_PROGRESS"
+
+
+def test_start_interview_before_campaign_window_is_rejected(client, mock_clerk_user, db_session, monkeypatch):
+    _, _, _, employee_headers = _onboard_employee_with_active_campaign(
+        client,
+        mock_clerk_user,
+        db_session,
+        monkeypatch,
+        clerk_hr_id="clerk_iv_3_hr",
+        clerk_employee_id="clerk_iv_3_emp",
+        company_name="Wren Co",
+        hr_email="hr@wren.com",
+        employee_email="emp@wren.com",
+        start_offset=timedelta(hours=1),
+        end_offset=timedelta(hours=2),
+    )
