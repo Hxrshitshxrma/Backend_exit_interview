@@ -28,3 +28,33 @@ _SECURITY_HEADERS = {
     "Permissions-Policy": "geolocation=(), microphone=(), camera=()",
 }
 
+
+class SecurityHeadersMiddleware(BaseHTTPMiddleware):
+    async def dispatch(self, request: Request, call_next) -> Response:
+        response = await call_next(request)
+        for header, value in _SECURITY_HEADERS.items():
+            response.headers.setdefault(header, value)
+        if settings.APP_ENV == "production":
+            response.headers.setdefault("Strict-Transport-Security", "max-age=63072000; includeSubDomains")
+        if request.url.path.startswith(settings.API_V1_PREFIX):
+            # API responses carry tenant data — never cache them client-side
+            # or at an intermediate proxy.
+            response.headers.setdefault("Cache-Control", "no-store")
+        return response
+
+
+# Path -> (max_requests, window_seconds). Only the identity-bootstrapping
+# endpoints that don't already require a valid Clerk session are listed:
+# once a caller has a real session, ordinary auth (and, for HR endpoints,
+# tenant scoping) is the meaningful control.
+_RATE_LIMITED_PATHS: dict[str, tuple[int, int]] = {
+    f"{settings.API_V1_PREFIX}/auth/register-company": (10, 60),
+    f"{settings.API_V1_PREFIX}/auth/employee-access": (10, 60),
+    f"{settings.API_V1_PREFIX}/internal/ai/interview-completed": (60, 60),
+}
+
+# Module-level (not instance-level) so tests can reset it directly without
+# needing to reach into Starlette's internal, lazily-built middleware
+# stack. See reset_rate_limits() below.
+_hits: dict[tuple[str, str], deque[float]] = defaultdict(deque)
+
