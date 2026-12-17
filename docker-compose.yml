@@ -23,3 +23,25 @@ services:
       retries: 5
       start_period: 15s
     restart: unless-stopped
+
+  # Local Postgres for development ONLY. Production/staging use Neon
+  # (set DATABASE_URL to your Neon connection string in .env instead).
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: user
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: exit_interview
+    ports:
+      - "5432:5432"
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U user -d exit_interview"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+volumes:
+  db_data:
