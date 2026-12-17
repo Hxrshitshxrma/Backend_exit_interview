@@ -109,3 +109,37 @@ def handle_interview_completed(db: Session, payload: InterviewCompletedWebhookRe
     if employee is not None:
         employee.status = EmployeeStatus.INTERVIEW_COMPLETED
         db.add(employee)
+
+        campaign = campaign_repo.get_by_id(db, session.company_id, session.campaign_id)
+        if campaign is not None:
+            campaign_name = campaign.name
+
+        confirmation = email_service.send_completion_confirmation(employee.email, employee.name, campaign_name)
+        db.add(
+            EmailLog(
+                id=uuid.uuid4(),
+                company_id=session.company_id,
+                campaign_id=session.campaign_id,
+                employee_id=employee.id,
+                email_type=EmailType.COMPLETION_CONFIRMATION,
+                recipient_email=employee.email,
+                subject=f"Thank you for completing your {campaign_name} exit interview",
+                status=EmailStatus.SENT if confirmation.success else EmailStatus.FAILED,
+                provider_response=confirmation.provider_response,
+            )
+        )
+
+        _notify_hr_admins(db, session.company_id, employee.name, campaign_name)
+
+    db.flush()
+
+    audit_service.log(
+        db,
+        company_id=session.company_id,
+        user_id=None,  # actor is the AI service (webhook), not a platform user
+        action=AuditAction.INTERVIEW_COMPLETED,
+        resource_type="interview_session",
+        resource_id=session.id,
+        extra_data={"employee_id": str(session.employee_id), "campaign_id": str(session.campaign_id)},
+    )
+    return session
