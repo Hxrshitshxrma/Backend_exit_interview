@@ -31,3 +31,34 @@ if TYPE_CHECKING:
 class ReportFormat(str, enum.Enum):
     PDF = "PDF"
     EXCEL = "EXCEL"
+
+
+class ReportStatus(str, enum.Enum):
+    COMPLETED = "COMPLETED"
+    FAILED = "FAILED"
+
+
+class Report(Base, UUIDPrimaryKeyMixin, TimestampMixin):
+    __tablename__ = "reports"
+
+    company_id: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("companies.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    campaign_id: Mapped[uuid.UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("campaigns.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    requested_by: Mapped[uuid.UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+
+    format: Mapped[ReportFormat] = mapped_column(SAEnum(ReportFormat, name="report_format"), nullable=False)
+    status: Mapped[ReportStatus] = mapped_column(SAEnum(ReportStatus, name="report_status"), nullable=False)
+
+    file_name: Mapped[str] = mapped_column(String(500), nullable=False)
+    cloudinary_public_id: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    generated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    def __repr__(self) -> str:  # pragma: no cover
+        return f"<Report id={self.id} format={self.format} status={self.status}>"
