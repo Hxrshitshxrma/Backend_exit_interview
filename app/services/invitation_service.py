@@ -82,3 +82,55 @@ def _log_email(
         )
     )
 
+
+def _require_active_or_scheduled_campaign(campaign) -> None:
+    if campaign.status in (CampaignStatus.EXPIRED, CampaignStatus.CANCELLED, CampaignStatus.COMPLETED):
+        raise CampaignExpiredError(f"Cannot email employees: campaign is {campaign.status.value}.")
+
+
+def send_invitations(
+    db: Session,
+    company_id: uuid.UUID,
+    campaign_id: uuid.UUID,
+    employee_ids: list[uuid.UUID] | None,
+    actor_user_id: uuid.UUID | None = None,
+) -> BulkEmailResponse:
+    campaign = campaign_service.get_campaign_or_404(db, company_id, campaign_id)
+    _require_active_or_scheduled_campaign(campaign)
+
+    if employee_ids is not None:
+        targets = [a for a in campaign.assignments if a.employee_id in set(employee_ids)]
+        missing = set(employee_ids) - {a.employee_id for a in targets}
+        if missing:
+            raise ValidationAppError(
+                "employee_ids not assigned to this campaign: " + ", ".join(str(m) for m in missing)
+            )
+    else:
+        targets = [a for a in campaign.assignments if a.invitation_status != InvitationStatus.SENT]
+
+    results: list[BulkEmailResultItem] = []
+    sent_count = failed_count = skipped_count = 0
+
+    for assignment in targets:
+        employee = db.get(Employee, assignment.employee_id)
+        if employee is None or employee.status == EmployeeStatus.DISABLED:
+            results.append(
+                BulkEmailResultItem(employee_id=assignment.employee_id, status="SKIPPED", message="Employee is disabled or missing.")
+            )
+            skipped_count += 1
+            continue
+
+        raw_token = _issue_invitation_token(db, company_id, employee.id, campaign.id)
+        access_url = _build_access_url(raw_token)
+        result = email_service.send_invitation(employee.email, employee.name, campaign.name, access_url)
+
+        _log_email(
+            db,
+            company_id,
+            campaign_id=campaign.id,
+            employee_id=employee.id,
+            email_type=EmailType.INVITATION,
+            recipient_email=employee.email,
+            subject=f"You're invited: {campaign.name} exit interview",
+            result=result,
+        )
