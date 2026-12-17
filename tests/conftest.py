@@ -87,3 +87,53 @@ def _disable_rate_limiting_by_default(monkeypatch):
     reset_rate_limits()
     yield
     reset_rate_limits()
+
+
+@pytest.fixture()
+def client(db_session, monkeypatch):
+    def _override_get_db():
+        yield db_session
+
+    app.dependency_overrides[get_db] = _override_get_db
+
+    yield TestClient(app)
+
+    app.dependency_overrides.clear()
+
+
+@pytest.fixture()
+def mock_clerk_user(monkeypatch):
+    """
+    Patch verify_clerk_token so tests can simulate "as" any Clerk user
+    without real signature verification. Returns a factory you call with
+    the desired clerk_user_id.
+    """
+    from app.core.security import ClerkClaims
+
+    def _apply(clerk_user_id: str = "clerk_test_user"):
+        import app.api.dependencies as deps
+        import app.api.v1.auth as auth_module
+
+        claims = ClerkClaims(clerk_user_id=clerk_user_id, email="test@example.com", raw={})
+
+        monkeypatch.setattr(deps, "verify_clerk_token", lambda token: claims)
+        monkeypatch.setattr(auth_module, "verify_clerk_token", lambda token: claims)
+        return clerk_user_id
+
+    return _apply
+
+
+def auth_header(token: str = "any-token") -> dict:
+    return {"Authorization": f"Bearer {token}"}
+
+
+def register_hr(client, mock_clerk_user, clerk_user_id: str, company_name: str, email: str) -> dict:
+    """Convenience helper: provisions a company + HR_ADMIN and returns auth headers for them."""
+    mock_clerk_user(clerk_user_id)
+    response = client.post(
+        "/api/v1/auth/register-company",
+        json={"company_name": company_name, "name": "Test HR", "email": email},
+        headers=auth_header(f"token-{clerk_user_id}"),
+    )
+    assert response.status_code == 200, response.text
+    return auth_header(f"token-{clerk_user_id}")
