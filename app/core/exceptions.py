@@ -39,3 +39,43 @@ class ErrorCode(str, Enum):
 
 class AppError(Exception):
     """Base application error. Carries an HTTP status + standardized code."""
+
+    status_code: int = status.HTTP_400_BAD_REQUEST
+    code: ErrorCode = ErrorCode.VALIDATION_ERROR
+
+    def __init__(self, message: str, *, code: ErrorCode | None = None, status_code: int | None = None):
+        self.message = message
+        if code is not None:
+            self.code = code
+        if status_code is not None:
+            self.status_code = status_code
+        super().__init__(message)
+
+
+class UnauthorizedError(AppError):
+    status_code = status.HTTP_401_UNAUTHORIZED
+    code = ErrorCode.UNAUTHORIZED
+
+    def __init__(self, message: str = "Authentication is required."):
+        super().__init__(message)
+
+
+class ForbiddenError(AppError):
+    status_code = status.HTTP_403_FORBIDDEN
+    code = ErrorCode.FORBIDDEN
+
+    def __init__(self, message: str = "You do not have permission to perform this action."):
+        super().__init__(message)
+
+
+class NotFoundError(AppError):
+    status_code = status.HTTP_404_NOT_FOUND
+    code = ErrorCode.NOT_FOUND
+
+    def __init__(self, message: str = "The requested resource was not found."):
+        super().__init__(message)
+
+
+class ConflictError(AppError):
+    status_code = status.HTTP_409_CONFLICT
+    code = ErrorCode.CONFLICT
