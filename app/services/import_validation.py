@@ -42,3 +42,27 @@ def validate_rows(
     """
     errors: list[ImportErrorItem] = []
     valid_rows: list[dict[str, Any]] = []
+
+    seen_employee_ids: dict[str, int] = {}  # lowercased value -> first row number seen
+    seen_emails: dict[str, int] = {}
+
+    for index, raw_row in enumerate(raw_rows, start=1):
+        row_errors: list[ImportErrorItem] = []
+
+        name = (raw_row.get("name") or "").strip()
+        email = (raw_row.get("email") or "").strip()
+        employee_id = (raw_row.get("employee_id") or "").strip()
+        department = (raw_row.get("department") or "").strip() or None
+        designation = (raw_row.get("designation") or "").strip() or None
+        last_working_date_raw = (raw_row.get("last_working_date") or "").strip() or None
+
+        if not name:
+            row_errors.append(ImportErrorItem(row=index, field="name", message="Name is required."))
+        if not employee_id:
+            row_errors.append(
+                ImportErrorItem(row=index, field="employee_id", message="Employee ID is required.")
+            )
+        if not email:
+            row_errors.append(ImportErrorItem(row=index, field="email", message="Email is required."))
+        elif not _EMAIL_RE.match(email):
+            row_errors.append(ImportErrorItem(row=index, field="email", message="Invalid email format."))
