@@ -35,3 +35,39 @@ def list_paginated(
         count_stmt = count_stmt.where(Campaign.status == status)
 
     total = db.execute(count_stmt).scalar_one()
+
+    stmt = (
+        stmt.options(selectinload(Campaign.assignments))
+        .order_by(Campaign.created_at.desc())
+        .offset((page - 1) * limit)
+        .limit(limit)
+    )
+    items = list(db.execute(stmt).scalars().all())
+    return items, total
+
+
+def get_assignment(db: Session, campaign_id: uuid.UUID, employee_id: uuid.UUID) -> CampaignEmployee | None:
+    stmt = select(CampaignEmployee).where(
+        CampaignEmployee.campaign_id == campaign_id, CampaignEmployee.employee_id == employee_id
+    )
+    return db.execute(stmt).scalar_one_or_none()
+
+
+def get_active_assignment_for_employee(db: Session, company_id: uuid.UUID, employee_id: uuid.UUID):
+    """
+    Returns the (CampaignEmployee, Campaign) pair most relevant to show the
+    employee right now: prefer an ACTIVE campaign, then fall back to the
+    most recently created assignment (e.g. a SCHEDULED one, so the employee
+    portal can say "starts on <date>" rather than showing nothing).
+    """
+    stmt = (
+        select(CampaignEmployee, Campaign)
+        .join(Campaign, Campaign.id == CampaignEmployee.campaign_id)
+        .where(Campaign.company_id == company_id, CampaignEmployee.employee_id == employee_id)
+        .where(Campaign.status.notin_([CampaignStatus.CANCELLED, CampaignStatus.DRAFT]))
+        .order_by(
+            (Campaign.status == CampaignStatus.ACTIVE).desc(),
+            Campaign.created_at.desc(),
+        )
+    )
+    return db.execute(stmt).first()
