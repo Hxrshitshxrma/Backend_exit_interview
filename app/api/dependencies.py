@@ -41,3 +41,43 @@ def get_current_user(
     """
     Resolve the fully-authenticated + authorized internal user for this
     request. This is the dependency almost every endpoint should use.
+
+    Raises 401 if the token is missing/invalid, or if no internal user
+    record exists yet for this Clerk identity (the frontend should call
+    an onboarding/provisioning flow in that case — see auth.py).
+    """
+    token = _extract_bearer_token(authorization)
+    claims = verify_clerk_token(token)
+
+    user = db.query(User).filter(User.clerk_user_id == claims.clerk_user_id).first()
+    if user is None:
+        raise UnauthorizedError(
+            "No account is provisioned for this identity yet. Please complete onboarding."
+        )
+    return user
+
+
+def require_roles(*allowed_roles: UserRole):
+    """
+    Dependency factory for endpoint-level role checks.
+
+    Usage:
+        @router.get(..., dependencies=[Depends(require_roles(UserRole.HR_ADMIN, UserRole.HR_USER))])
+    or
+        current_user: User = Depends(require_roles(UserRole.HR_ADMIN))
+    """
+
+    def _dependency(current_user: User = Depends(get_current_user)) -> User:
+        if current_user.role not in allowed_roles:
+            raise ForbiddenError("Your role does not permit this action.")
+        return current_user
+
+    return _dependency
+
+
+def require_hr(current_user: User = Depends(get_current_user)) -> User:
+    """Any HR role (HR_ADMIN or HR_USER)."""
+    if not current_user.role.is_hr:
+        raise ForbiddenError("This endpoint is restricted to HR users.")
+    return current_user
+
