@@ -159,3 +159,38 @@ def test_delete_draft_campaign_hard_deletes_scheduled_cancels(client, mock_clerk
     still_there = client.get(f"/api/v1/hr/campaigns/{scheduled['id']}", headers=headers)
     assert still_there.status_code == 200
     assert still_there.json()["status"] == "CANCELLED"
+
+
+def test_company_a_cannot_access_company_b_campaign(client, mock_clerk_user):
+    headers_a = register_hr(client, mock_clerk_user, "clerk_camp_8a", "Iota Inc", "hr@iota.com")
+    now = datetime.now(timezone.utc)
+    created_a = client.post(
+        "/api/v1/hr/campaigns",
+        json={"name": "A's campaign", "start_at": _iso(now + timedelta(days=1)), "end_at": _iso(now + timedelta(days=8)), "employee_ids": []},
+        headers=headers_a,
+    ).json()
+
+    headers_b = register_hr(client, mock_clerk_user, "clerk_camp_8b", "Kappa Inc", "hr@kappa.com")
+    response = client.get(f"/api/v1/hr/campaigns/{created_a['id']}", headers=headers_b)
+    assert response.status_code == 404
+
+
+def test_list_campaigns_filter_by_status(client, mock_clerk_user):
+    headers = register_hr(client, mock_clerk_user, "clerk_camp_9", "Lambda Inc", "hr@lambda.com")
+    now = datetime.now(timezone.utc)
+    client.post(
+        "/api/v1/hr/campaigns",
+        json={"name": "Draft One", "start_at": _iso(now + timedelta(days=1)), "end_at": _iso(now + timedelta(days=8)), "employee_ids": []},
+        headers=headers,
+    )
+    emp = create_employee(client, headers, employee_id="L1", email="l1@lambda.com")
+    client.post(
+        "/api/v1/hr/campaigns",
+        json={"name": "Scheduled One", "start_at": _iso(now + timedelta(days=1)), "end_at": _iso(now + timedelta(days=8)), "employee_ids": [emp["id"]]},
+        headers=headers,
+    )
+
+    drafts = client.get("/api/v1/hr/campaigns?status=DRAFT", headers=headers)
+    assert drafts.json()["total"] == 1
+    scheduled = client.get("/api/v1/hr/campaigns?status=SCHEDULED", headers=headers)
+    assert scheduled.json()["total"] == 1
