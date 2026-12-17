@@ -41,3 +41,19 @@ class InterviewResult(Base, UUIDPrimaryKeyMixin, TimestampMixin):
         unique=True,
         index=True,
     )
+
+    # Free-text fields from the AI service. Never surfaced individually to
+    # HR — only aggregated/summarized in analytics.
+    transcript: Mapped[str | None] = mapped_column(Text, nullable=True)
+    summary: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    satisfaction_score: Mapped[float | None] = mapped_column(Float, nullable=True)
+    exit_reasons: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
+    themes: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
+    recommendations: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
+
+    # Full raw payload from the AI service, kept for audit/debugging only.
+    raw_ai_payload: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+
+    def __repr__(self) -> str:  # pragma: no cover
+        return f"<InterviewResult interview_session_id={self.interview_session_id}>"
