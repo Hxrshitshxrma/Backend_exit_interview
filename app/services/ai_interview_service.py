@@ -87,3 +87,40 @@ def create_session(*, employee_id: uuid.UUID, campaign_id: uuid.UUID, interview_
     except Exception as exc:  # pragma: no cover - network dependent
         logger.exception("Failed to create AI interview session")
         raise AIServiceError("Could not start the interview service. Please try again shortly.") from exc
+
+
+def get_session_status(ai_session_id: str) -> AISessionStatus:
+    if not _is_configured() or ai_session_id.startswith("stub-"):
+        # Stub sessions never self-report completion — completion in dev
+        # comes only through the (Phase 7) completion webhook being called
+        # manually/by a test, matching how the real webhook will behave.
+        return AISessionStatus(ai_session_id=ai_session_id, status="IN_PROGRESS", is_completed=False)
+
+    try:
+        with _client() as client:
+            response = client.get(f"/sessions/{ai_session_id}")
+            response.raise_for_status()
+            data = response.json()
+            return AISessionStatus(
+                ai_session_id=ai_session_id,
+                status=data.get("status", "UNKNOWN"),
+                is_completed=data.get("status") == "COMPLETED",
+            )
+    except Exception as exc:  # pragma: no cover - network dependent
+        logger.exception("Failed to fetch AI interview session status")
+        raise AIServiceError("Could not check interview status. Please try again shortly.") from exc
+
+
+def get_result(ai_session_id: str) -> dict:
+    """Fetch the final interview result payload. Used by the Phase 7 completion flow."""
+    if not _is_configured() or ai_session_id.startswith("stub-"):
+        return {"transcript": None, "summary": None, "note": "stub result — AI service not configured"}
+
+    try:
+        with _client() as client:
+            response = client.get(f"/sessions/{ai_session_id}/result")
+            response.raise_for_status()
+            return response.json()
+    except Exception as exc:  # pragma: no cover - network dependent
+        logger.exception("Failed to fetch AI interview result")
+        raise AIServiceError("Could not retrieve the interview result. Please try again shortly.") from exc
