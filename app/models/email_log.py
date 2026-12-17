@@ -26,3 +26,31 @@ class EmailType(str, enum.Enum):
     REMINDER = "REMINDER"
     COMPLETION_CONFIRMATION = "COMPLETION_CONFIRMATION"
     HR_NOTIFICATION = "HR_NOTIFICATION"
+
+
+class EmailStatus(str, enum.Enum):
+    SENT = "SENT"
+    FAILED = "FAILED"
+
+
+class EmailLog(Base, UUIDPrimaryKeyMixin, TimestampMixin):
+    __tablename__ = "email_logs"
+
+    company_id: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("companies.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    campaign_id: Mapped[uuid.UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("campaigns.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    employee_id: Mapped[uuid.UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("employees.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+
+    email_type: Mapped[EmailType] = mapped_column(SAEnum(EmailType, name="email_type"), nullable=False)
+    recipient_email: Mapped[str] = mapped_column(String(255), nullable=False)
+    subject: Mapped[str] = mapped_column(String(500), nullable=False)
+    status: Mapped[EmailStatus] = mapped_column(SAEnum(EmailStatus, name="email_status"), nullable=False)
+    provider_response: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    def __repr__(self) -> str:  # pragma: no cover
+        return f"<EmailLog type={self.email_type} status={self.status} recipient={self.recipient_email!r}>"
