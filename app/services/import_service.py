@@ -76,3 +76,34 @@ def validate_and_stage_import(
         invalid_rows=len(raw_rows) - len(valid_rows),
         parsed_valid_rows=valid_rows,
     )
+
+    error_rows = [
+        EmployeeImportError(id=uuid.uuid4(), row_number=e.row, field=e.field, message=e.message)
+        for e in errors
+    ]
+
+    import_repo.create(db, employee_import, error_rows)
+
+    # Best-effort archival of the original file. Never let a Cloudinary
+    # hiccup fail the import itself — the validation result already exists.
+    try:
+        public_id = cloudinary_service.upload_file(
+            file_bytes,
+            folder=f"employee-imports/{company_id}",
+            public_id=str(employee_import.id),
+        )
+        if public_id:
+            employee_import.cloudinary_public_id = public_id
+            db.add(employee_import)
+            db.flush()
+    except Exception:  # pragma: no cover - defensive, network/service dependent
+        logger.exception("Failed to archive import file %s to Cloudinary", employee_import.id)
+
+    return employee_import
+
+
+def get_import_or_404(db: Session, company_id: uuid.UUID, import_id: uuid.UUID) -> EmployeeImport:
+    employee_import = import_repo.get_by_id(db, company_id, import_id)
+    if employee_import is None:
+        raise NotFoundError("Import not found.")
+    return employee_import
