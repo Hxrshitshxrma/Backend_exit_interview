@@ -117,3 +117,42 @@ class Settings(BaseSettings):
     @property
     def allowed_import_extensions_list(self) -> List[str]:
         return [e.strip().lower() for e in self.ALLOWED_IMPORT_EXTENSIONS.split(",") if e.strip()]
+
+
+@lru_cache
+def get_settings() -> Settings:
+    """Cached settings instance. Import this everywhere instead of Settings()."""
+    return Settings()
+
+
+settings = get_settings()
+
+
+def validate_production_config(s: Settings) -> None:
+    """
+    Fail fast on startup rather than serving traffic with insecure defaults.
+
+    Only enforced when APP_ENV=="production" — local/dev/staging are free
+    to run with placeholder values (that's what .env.example's defaults
+    are for).
+    """
+    if s.APP_ENV != "production":
+        return
+
+    problems: list[str] = []
+    if s.SECRET_KEY == "change-me-in-production":
+        problems.append("SECRET_KEY is still the default placeholder value.")
+    if not s.CLERK_JWKS_URL and not s.CLERK_JWT_KEY:
+        problems.append("Neither CLERK_JWKS_URL nor CLERK_JWT_KEY is configured — auth would accept no one.")
+    if "user:password@localhost" in s.DATABASE_URL:
+        problems.append("DATABASE_URL is still the default placeholder value.")
+    if not s.AI_INTERNAL_WEBHOOK_SECRET:
+        problems.append("AI_INTERNAL_WEBHOOK_SECRET is not set — the interview-completed webhook is unusable.")
+    if s.FRONTEND_URL.startswith("http://localhost"):
+        problems.append("FRONTEND_URL still points at localhost — CORS would reject the real frontend.")
+
+    if problems:
+        raise RuntimeError(
+            "Refusing to start in production with insecure/incomplete configuration:\n- "
+            + "\n- ".join(problems)
+        )
