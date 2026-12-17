@@ -38,3 +38,41 @@ def _complete_interview(client, mock_clerk_user, monkeypatch, hr_headers, employ
     ai_session_id = start.json()["session_id"]
 
     from app.core.config import settings
+
+    monkeypatch.setattr(settings, "AI_INTERNAL_WEBHOOK_SECRET", "test-webhook-secret")
+    client.post(
+        "/api/v1/internal/ai/interview-completed",
+        json={"ai_session_id": ai_session_id, "status": "COMPLETED", "result": result},
+        headers={"X-Webhook-Secret": "test-webhook-secret"},
+    )
+
+
+def _setup_company_with_completed_interview(client, mock_clerk_user, monkeypatch, *, clerk_hr_id, clerk_employee_id, company_name, hr_email, employee_email):
+    hr_headers = register_hr(client, mock_clerk_user, clerk_hr_id, company_name, hr_email)
+    now = datetime.now(timezone.utc)
+    emp = create_employee(client, hr_headers, employee_id="R1", email=employee_email, department="Engineering")
+
+    campaign = client.post(
+        "/api/v1/hr/campaigns",
+        json={
+            "name": "Report Test Campaign",
+            "start_at": _iso(now - timedelta(minutes=1)),
+            "end_at": _iso(now + timedelta(hours=1)),
+            "employee_ids": [emp["id"]],
+        },
+        headers=hr_headers,
+    ).json()
+
+    _complete_interview(
+        client, mock_clerk_user, monkeypatch, hr_headers, emp, campaign["id"], clerk_employee_id,
+        {"summary": "Left for growth.", "satisfaction_score": 8.0, "exit_reasons": ["Growth"], "themes": ["Career"], "recommendations": ["More mentorship"]},
+    )
+    return hr_headers, emp, campaign
+
+
+def test_generate_company_wide_pdf_report(client, mock_clerk_user, monkeypatch):
+    hr_headers, emp, campaign = _setup_company_with_completed_interview(
+        client, mock_clerk_user, monkeypatch,
+        clerk_hr_id="clerk_rp_1_hr", clerk_employee_id="clerk_rp_1_emp",
+        company_name="Report Co A", hr_email="hr@reportco-a.com", employee_email="e1@reportco-a.com",
+    )
