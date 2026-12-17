@@ -49,3 +49,34 @@ def upgrade() -> None:
         interview_session_status_enum,
     ):
         enum_type.create(bind, checkfirst=True)
+
+    op.create_table(
+        "campaigns",
+        sa.Column("id", postgresql.UUID(as_uuid=True), primary_key=True),
+        sa.Column("company_id", postgresql.UUID(as_uuid=True), sa.ForeignKey("companies.id", ondelete="CASCADE"), nullable=False),
+        sa.Column("name", sa.String(length=255), nullable=False),
+        sa.Column("description", sa.Text(), nullable=True),
+        sa.Column("instructions", sa.Text(), nullable=True),
+        sa.Column("start_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("end_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("status", campaign_status_enum, nullable=False, server_default="DRAFT"),
+        sa.Column("created_by", postgresql.UUID(as_uuid=True), sa.ForeignKey("users.id", ondelete="SET NULL"), nullable=True),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
+    )
+    op.create_index("ix_campaigns_company_id", "campaigns", ["company_id"])
+
+    op.create_table(
+        "campaign_employees",
+        sa.Column("id", postgresql.UUID(as_uuid=True), primary_key=True),
+        sa.Column("campaign_id", postgresql.UUID(as_uuid=True), sa.ForeignKey("campaigns.id", ondelete="CASCADE"), nullable=False),
+        sa.Column("employee_id", postgresql.UUID(as_uuid=True), sa.ForeignKey("employees.id", ondelete="CASCADE"), nullable=False),
+        sa.Column("invitation_status", invitation_status_enum, nullable=False, server_default="NOT_SENT"),
+        sa.Column("interview_status", campaign_interview_status_enum, nullable=False, server_default="NOT_STARTED"),
+        sa.Column("invited_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("last_reminded_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("completed_at", sa.DateTime(timezone=True), nullable=True),
+        sa.UniqueConstraint("campaign_id", "employee_id", name="uq_campaign_employee"),
+    )
+    op.create_index("ix_campaign_employees_campaign_id", "campaign_employees", ["campaign_id"])
+    op.create_index("ix_campaign_employees_employee_id", "campaign_employees", ["employee_id"])
