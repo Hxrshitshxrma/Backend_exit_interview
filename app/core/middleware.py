@@ -58,3 +58,34 @@ _RATE_LIMITED_PATHS: dict[str, tuple[int, int]] = {
 # stack. See reset_rate_limits() below.
 _hits: dict[tuple[str, str], deque[float]] = defaultdict(deque)
 
+
+def reset_rate_limits() -> None:
+    """Test-only helper: clears all rate-limit counters between tests."""
+    _hits.clear()
+
+
+class RateLimitMiddleware(BaseHTTPMiddleware):
+    async def dispatch(self, request: Request, call_next) -> Response:
+        if not settings.RATE_LIMIT_ENABLED:
+            return await call_next(request)
+
+        limit = _RATE_LIMITED_PATHS.get(request.url.path)
+        if limit is not None:
+            max_requests, window_seconds = limit
+            client_ip = request.client.host if request.client else "unknown"
+            key = (client_ip, request.url.path)
+            now = time.monotonic()
+            hits = _hits[key]
+
+            while hits and now - hits[0] > window_seconds:
+                hits.popleft()
+
+            if len(hits) >= max_requests:
+                return JSONResponse(
+                    status_code=429,
+                    content={"error": {"code": "RATE_LIMITED", "message": "Too many requests. Please try again shortly."}},
+                    headers={"Retry-After": str(window_seconds)},
+                )
+            hits.append(now)
+
+        return await call_next(request)
