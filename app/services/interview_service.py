@@ -135,3 +135,46 @@ def start_interview(db: Session, company_id: uuid.UUID, employee_id: uuid.UUID) 
         )
         db.add(session)
         db.flush()
+
+    if session.status == InterviewSessionStatus.COMPLETED:
+        # Defensive: campaign_employees said not-completed but the session
+        # itself disagrees. Trust the session and stop rather than
+        # re-issuing a completed interview.
+        raise InterviewAlreadyCompletedError()
+
+    if session.status == InterviewSessionStatus.IN_PROGRESS and session.ai_session_id:
+        # Idempotent resume: don't call the AI service again. We don't have
+        # a fresh interview_url from the AI service on resume, which is
+        # fine — the frontend should already be holding onto it from the
+        # original /start response for an in-progress interview.
+        return session, None
+
+    handle = ai_interview_service.create_session(
+        employee_id=employee_id, campaign_id=campaign.id, interview_session_id=session.id
+    )
+    session.ai_session_id = handle.ai_session_id
+    session.status = InterviewSessionStatus.IN_PROGRESS
+    if session.started_at is None:
+        session.started_at = datetime.now(timezone.utc)
+    db.add(session)
+
+    assignment.interview_status = CampaignInterviewStatus.IN_PROGRESS
+    db.add(assignment)
+
+    if employee.status in (EmployeeStatus.ACTIVE, EmployeeStatus.INVITED):
+        employee.status = EmployeeStatus.INTERVIEW_IN_PROGRESS
+        db.add(employee)
+
+    db.flush()
+
+    audit_service.log(
+        db,
+        company_id=company_id,
+        user_id=None,  # actor is the employee, identified by employee_id in extra_data below;
+        # this function only receives Employee.id, not the linked User.id
+        action=AuditAction.INTERVIEW_STARTED,
+        resource_type="interview_session",
+        resource_id=session.id,
+        extra_data={"employee_id": str(employee_id), "campaign_id": str(campaign.id)},
+    )
+    return session, handle.interview_url
