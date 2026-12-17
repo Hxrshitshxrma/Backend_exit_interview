@@ -156,3 +156,30 @@ def test_webhook_is_idempotent_on_redelivery(client, mock_clerk_user, monkeypatc
         hr_email="hr@polaris.com",
         employee_email="emp@polaris.com",
     )
+
+    payload = {
+        "ai_session_id": ai_session_id,
+        "status": "COMPLETED",
+        "result": {"summary": "Fine.", "satisfaction_score": 5.0},
+    }
+    first = _webhook(client, payload)
+    assert first.status_code == 200
+
+    second = _webhook(client, payload)
+    assert second.status_code == 200
+    assert second.json()["status"] == "COMPLETED"
+
+    # Only one InterviewResult should exist — verified indirectly via
+    # analytics not double-counting this company's single completion.
+    analytics = client.get("/api/v1/hr/analytics", headers=hr_headers)
+    assert analytics.json()["total_completed"] == 1
+
+
+def test_webhook_unknown_session_returns_404(client, monkeypatch):
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "AI_INTERNAL_WEBHOOK_SECRET", "test-webhook-secret")
+
+    response = _webhook(client, {"ai_session_id": "totally-unknown", "status": "COMPLETED"})
+    assert response.status_code == 404
+    assert response.json()["error"]["code"] == "NOT_FOUND"
