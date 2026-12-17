@@ -103,3 +103,39 @@ def delete_campaign(
     tenant: TenantContext = Depends(get_tenant_context),
 ) -> None:
     campaign_service.delete_campaign(db, tenant.company_id, campaign_id, tenant.user.id)
+
+
+@router.post(
+    "/{campaign_id}/invitations",
+    response_model=BulkEmailResponse,
+    summary="Send interview invitations to campaign employees",
+    description=(
+        "Generates a secure, single-use invitation token per employee, emails it, and "
+        "logs the email. No plaintext credentials are ever sent."
+    ),
+)
+def send_invitations(
+    campaign_id: uuid.UUID,
+    payload: InvitationSendRequest,
+    db: Session = Depends(get_db),
+    tenant: TenantContext = Depends(get_tenant_context),
+) -> BulkEmailResponse:
+    return invitation_service.send_invitations(
+        db, tenant.company_id, campaign_id, payload.employee_ids, tenant.user.id
+    )
+
+
+@router.post(
+    "/{campaign_id}/reminders",
+    response_model=BulkEmailResponse,
+    summary="Send reminders to eligible pending employees",
+)
+def send_reminders(
+    campaign_id: uuid.UUID,
+    payload: ReminderSendRequest,
+    db: Session = Depends(get_db),
+    tenant: TenantContext = Depends(get_tenant_context),
+) -> BulkEmailResponse:
+    return invitation_service.send_reminders(
+        db, tenant.company_id, campaign_id, payload.employee_ids, tenant.user.id
+    )
