@@ -105,3 +105,39 @@ development. **Production/staging always use Neon** — just point
 `DATABASE_URL` at your Neon connection string; nothing else changes.
 
 ## Running tests
+
+Tests run against a real Postgres database (schema uses Postgres-native
+UUID/enum types). Point `TEST_DATABASE_URL` at a throwaway database:
+
+```bash
+export TEST_DATABASE_URL=postgresql+psycopg://user:password@localhost:5432/exit_interview_test
+pytest
+```
+
+## Architecture notes
+
+- **Clerk** answers "who is this user?" — verified in `app/core/security.py`.
+- **Our DB** answers "what company/role do they have?" — resolved in
+  `app/api/dependencies.py::get_current_user`, which every protected
+  endpoint depends on. This is the ONLY place that bridges Clerk identity
+  to our authorization model.
+- **Tenant isolation**: every company-scoped query must be filtered by
+  `company_id` taken from the authenticated user's server-side identity —
+  never from a client-supplied field. See `TenantContext` in
+  `app/api/dependencies.py`.
+- **Errors**: raise `AppError` subclasses from `app/core/exceptions.py`
+  anywhere in business logic; the global handler in `app/main.py` converts
+  them to the standardized `{"error": {"code", "message"}}` shape.
+- **AI Interview Bot**: a separate, already-existing FastAPI service. This
+  platform never reimplements interview logic — see
+  `app/services/ai_interview_service.py` (added in Phase 6) for the
+  adapter boundary.
+
+## Migrations
+
+New tables are added incrementally, phase by phase, via Alembic:
+
+```bash
+alembic revision --autogenerate -m "add employees table"
+alembic upgrade head
+```
