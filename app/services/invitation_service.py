@@ -172,3 +172,49 @@ def send_reminders(
 ) -> BulkEmailResponse:
     campaign = campaign_service.get_campaign_or_404(db, company_id, campaign_id)
     _require_active_or_scheduled_campaign(campaign)
+
+    def _eligible(a: CampaignEmployee) -> bool:
+        return (
+            a.invitation_status == InvitationStatus.SENT
+            and a.interview_status in (CampaignInterviewStatus.NOT_STARTED, CampaignInterviewStatus.IN_PROGRESS)
+        )
+
+    if employee_ids is not None:
+        candidates = [a for a in campaign.assignments if a.employee_id in set(employee_ids)]
+    else:
+        candidates = list(campaign.assignments)
+
+    results: list[BulkEmailResultItem] = []
+    sent_count = failed_count = skipped_count = 0
+
+    for assignment in candidates:
+        if not _eligible(assignment):
+            results.append(
+                BulkEmailResultItem(
+                    employee_id=assignment.employee_id, status="SKIPPED", message="Not eligible for a reminder."
+                )
+            )
+            skipped_count += 1
+            continue
+
+        employee = db.get(Employee, assignment.employee_id)
+        if employee is None:
+            skipped_count += 1
+            continue
+
+        raw_token = _issue_invitation_token(db, company_id, employee.id, campaign.id)
+        access_url = _build_access_url(raw_token)
+        result = email_service.send_reminder(
+            employee.email, employee.name, campaign.name, access_url, campaign.end_at.isoformat()
+        )
+
+        _log_email(
+            db,
+            company_id,
+            campaign_id=campaign.id,
+            employee_id=employee.id,
+            email_type=EmailType.REMINDER,
+            recipient_email=employee.email,
+            subject=f"Reminder: complete your {campaign.name} exit interview",
+            result=result,
+        )
