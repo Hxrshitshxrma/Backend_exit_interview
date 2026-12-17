@@ -72,3 +72,39 @@ def test_confirm_import_creates_only_valid_rows(client, mock_clerk_user):
 
 def test_confirm_import_twice_conflicts(client, mock_clerk_user):
     headers = register_hr(client, mock_clerk_user, "clerk_imp_4", "Quartz Inc", "hr@quartz.com")
+
+    rows = "Fay Lin,fay@quartz.com,EMP020,Engineering,SWE,2026-09-30\n"
+    upload = client.post("/api/v1/hr/employees/import", files=_csv_file(rows), headers=headers)
+    import_id = upload.json()["import_id"]
+
+    first = client.post(f"/api/v1/hr/employees/imports/{import_id}/confirm", headers=headers)
+    assert first.status_code == 200
+
+    second = client.post(f"/api/v1/hr/employees/imports/{import_id}/confirm", headers=headers)
+    assert second.status_code == 409
+    assert second.json()["error"]["code"] == "CONFLICT"
+
+
+def test_confirm_skips_rows_that_conflict_with_employees_created_after_validation(client, mock_clerk_user):
+    headers = register_hr(client, mock_clerk_user, "clerk_imp_5", "Rune Corp", "hr@rune.com")
+
+    rows = "Gina Park,gina@rune.com,EMP030,Engineering,SWE,2026-09-30\n"
+    upload = client.post("/api/v1/hr/employees/import", files=_csv_file(rows), headers=headers)
+    import_id = upload.json()["import_id"]
+
+    # Someone else creates a conflicting employee AFTER validation but
+    # BEFORE confirm — the row must be skipped, not silently overwritten,
+    # and confirm must not fail outright for the whole batch.
+    manual = client.post(
+        "/api/v1/hr/employees",
+        json={"name": "Manual Duplicate", "email": "gina@rune.com", "employee_id": "EMP099"},
+        headers=headers,
+    )
+    assert manual.status_code == 201
+
+    confirm = client.post(f"/api/v1/hr/employees/imports/{import_id}/confirm", headers=headers)
+    assert confirm.status_code == 200
+    body = confirm.json()
+    assert body["created_count"] == 0
+    assert body["skipped_count"] == 1
+    assert body["errors"][0]["field"] == "email"
