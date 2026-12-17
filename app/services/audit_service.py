@@ -35,3 +35,39 @@ class AuditAction:
     CAMPAIGN_DELETED = "campaign.deleted"
     CAMPAIGN_INVITATIONS_SENT = "campaign.invitations_sent"
     CAMPAIGN_REMINDERS_SENT = "campaign.reminders_sent"
+
+    INTERVIEW_STARTED = "interview.started"
+    INTERVIEW_COMPLETED = "interview.completed"
+
+    REPORT_GENERATED = "report.generated"
+
+    COMPANY_REGISTERED = "company.registered"
+    EMPLOYEE_ACCESS_REDEEMED = "employee_access.redeemed"
+
+
+def log(
+    db: Session,
+    *,
+    company_id: uuid.UUID | None,
+    user_id: uuid.UUID | None,
+    action: str,
+    resource_type: str,
+    resource_id: uuid.UUID | None,
+    extra_data: dict[str, Any] | None = None,
+) -> None:
+    db.add(
+        AuditLog(
+            id=uuid.uuid4(),
+            company_id=company_id,
+            user_id=user_id,
+            action=action,
+            resource_type=resource_type,
+            resource_id=resource_id,
+            extra_data=extra_data or {},
+        )
+    )
+    # Deliberately no db.flush() here: audit logging piggybacks on the
+    # caller's existing transaction (the request's get_db session, which
+    # commits on success) rather than forcing an extra round-trip. If the
+    # surrounding transaction rolls back, the audit entry rolls back with
+    # it — which is correct, since the action it describes didn't happen.
