@@ -134,3 +134,47 @@ def build_pdf_report(
                 styles["Italic"],
             )
         )
+
+    doc.build(story)
+    return buffer.getvalue()
+
+
+def build_excel_report(
+    *, scope_label: str, generated_at: datetime, analytics: AnalyticsResponse, campaign_meta: dict[str, Any] | None
+) -> bytes:
+    import xlsxwriter
+
+    buffer = io.BytesIO()
+    workbook = xlsxwriter.Workbook(buffer, {"in_memory": True})
+
+    header_fmt = workbook.add_format({"bold": True, "bg_color": "#F0F0F0", "border": 1, "font_name": "Arial"})
+    cell_fmt = workbook.add_format({"border": 1, "font_name": "Arial"})
+    title_fmt = workbook.add_format({"bold": True, "font_size": 14, "font_name": "Arial"})
+
+    summary = workbook.add_worksheet("Summary")
+    summary.set_column(0, 1, 28)
+    summary.write(0, 0, _section_title(scope_label), title_fmt)
+    summary.write(1, 0, f"Generated {generated_at.strftime('%Y-%m-%d %H:%M UTC')}")
+
+    row = 3
+    if campaign_meta:
+        for label, value in (
+            ("Campaign", campaign_meta.get("name", "")),
+            ("Status", campaign_meta.get("status", "")),
+            ("Start", str(campaign_meta.get("start_at", ""))),
+            ("End", str(campaign_meta.get("end_at", ""))),
+        ):
+            summary.write(row, 0, label, header_fmt)
+            summary.write(row, 1, value, cell_fmt)
+            row += 1
+        row += 1
+
+    for label, value in (
+        ("Total Assigned", analytics.total_assigned),
+        ("Total Completed", analytics.total_completed),
+        ("Completion Rate (%)", analytics.completion_rate),
+        ("Overall Satisfaction (/10)", analytics.overall_satisfaction if analytics.overall_satisfaction is not None else "N/A"),
+    ):
+        summary.write(row, 0, label, header_fmt)
+        summary.write(row, 1, value, cell_fmt)
+        row += 1
