@@ -72,3 +72,51 @@ def test_webhook_requires_valid_secret(client, mock_clerk_user, monkeypatch):
     )
 
     from app.core.config import settings
+
+    monkeypatch.setattr(settings, "AI_INTERNAL_WEBHOOK_SECRET", "correct-secret")
+
+    wrong = client.post(
+        "/api/v1/internal/ai/interview-completed",
+        json={"ai_session_id": ai_session_id, "status": "COMPLETED"},
+        headers={"X-Webhook-Secret": "wrong-secret"},
+    )
+    assert wrong.status_code == 401
+
+    missing = client.post(
+        "/api/v1/internal/ai/interview-completed", json={"ai_session_id": ai_session_id, "status": "COMPLETED"}
+    )
+    assert missing.status_code == 401
+
+
+def test_webhook_completes_interview_and_propagates_status(client, mock_clerk_user, monkeypatch):
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "AI_INTERNAL_WEBHOOK_SECRET", "test-webhook-secret")
+
+    hr_headers, emp, campaign, employee_headers, ai_session_id = _onboard_and_start_interview(
+        client,
+        mock_clerk_user,
+        monkeypatch,
+        clerk_hr_id="clerk_c7_2_hr",
+        clerk_employee_id="clerk_c7_2_emp",
+        company_name="Orion Co",
+        hr_email="hr@orion.com",
+        employee_email="emp@orion.com",
+    )
+
+    response = _webhook(
+        client,
+        {
+            "ai_session_id": ai_session_id,
+            "status": "COMPLETED",
+            "result": {
+                "summary": "Left for better pay.",
+                "satisfaction_score": 7.5,
+                "exit_reasons": ["Compensation"],
+                "themes": ["Growth"],
+                "recommendations": ["Review pay bands"],
+            },
+        },
+    )
+    assert response.status_code == 200
+    assert response.json()["status"] == "COMPLETED"
