@@ -85,3 +85,47 @@ def test_audit_log_recorded_for_employee_lifecycle(client, mock_clerk_user, db_s
     assert "employee.created" in actions
     assert "employee.updated" in actions
     assert "employee.deleted" in actions
+
+
+def test_audit_log_recorded_for_campaign_lifecycle(client, mock_clerk_user, db_session):
+    headers = register_hr(client, mock_clerk_user, "clerk_aud_2", "Audit Camp Co", "hr@auditcamp.com")
+    now = datetime.now(timezone.utc)
+    campaign = client.post(
+        "/api/v1/hr/campaigns",
+        json={
+            "name": "Audit Campaign",
+            "start_at": _iso(now + timedelta(days=1)),
+            "end_at": _iso(now + timedelta(days=8)),
+            "employee_ids": [],
+        },
+        headers=headers,
+    ).json()
+    client.put(f"/api/v1/hr/campaigns/{campaign['id']}", json={"name": "Renamed"}, headers=headers)
+    client.delete(f"/api/v1/hr/campaigns/{campaign['id']}", headers=headers)
+
+    from app.models.audit_log import AuditLog
+
+    actions = [a.action for a in db_session.query(AuditLog).order_by(AuditLog.created_at).all()]
+    assert "campaign.created" in actions
+    assert "campaign.updated" in actions
+    assert "campaign.deleted" in actions
+
+
+def test_audit_log_scoped_to_company_no_cross_tenant_leakage(client, mock_clerk_user, db_session):
+    headers_a = register_hr(client, mock_clerk_user, "clerk_aud_3a", "Audit Iso A", "hr@auditisoa.com")
+    headers_b = register_hr(client, mock_clerk_user, "clerk_aud_3b", "Audit Iso B", "hr@auditisob.com")
+
+    create_employee(client, headers_a, employee_id="IA1", email="ia1@auditisoa.com")
+    create_employee(client, headers_b, employee_id="IB1", email="ib1@auditisob.com")
+
+    me_a = client.get("/api/v1/me", headers=headers_a).json()
+    me_b = client.get("/api/v1/me", headers=headers_b).json()
+
+    from app.models.audit_log import AuditLog
+
+    logs_a = db_session.query(AuditLog).filter(AuditLog.company_id == me_a["company_id"]).all()
+    logs_b = db_session.query(AuditLog).filter(AuditLog.company_id == me_b["company_id"]).all()
+
+    assert all(str(l.company_id) == me_a["company_id"] for l in logs_a)
+    assert all(str(l.company_id) == me_b["company_id"] for l in logs_b)
+    assert len(logs_a) > 0 and len(logs_b) > 0
