@@ -41,3 +41,49 @@ class AISessionStatus:
     ai_session_id: str
     status: str  # raw status string as reported by the AI service
     is_completed: bool
+
+
+def _is_configured() -> bool:
+    return bool(settings.AI_INTERVIEW_SERVICE_URL)
+
+
+def _client() -> httpx.Client:
+    return httpx.Client(
+        base_url=settings.AI_INTERVIEW_SERVICE_URL,
+        headers={"Authorization": f"Bearer {settings.AI_INTERVIEW_SERVICE_API_KEY}"},
+        timeout=settings.AI_INTERVIEW_SERVICE_TIMEOUT_SECONDS,
+    )
+
+
+def create_session(*, employee_id: uuid.UUID, campaign_id: uuid.UUID, interview_session_id: uuid.UUID) -> AISessionHandle:
+    """
+    Create (or resume) a session with the AI interview service for this
+    platform interview_session. Called at most once per InterviewSession
+    (see interview_service.start_interview) — subsequent starts resume the
+    existing ai_session_id instead of calling this again.
+    """
+    if not _is_configured():
+        stub_id = f"stub-{uuid.uuid4()}"
+        logger.warning(
+            "AI_INTERVIEW_SERVICE_URL is not configured; returning a stub AI session (%s). "
+            "Configure it to integrate with the real AI interview service.",
+            stub_id,
+        )
+        return AISessionHandle(ai_session_id=stub_id, interview_url=f"about:blank#stub-session-{stub_id}")
+
+    try:
+        with _client() as client:
+            response = client.post(
+                "/sessions",
+                json={
+                    "external_reference_id": str(interview_session_id),
+                    "employee_id": str(employee_id),
+                    "campaign_id": str(campaign_id),
+                },
+            )
+            response.raise_for_status()
+            data = response.json()
+            return AISessionHandle(ai_session_id=data["session_id"], interview_url=data.get("interview_url"))
+    except Exception as exc:  # pragma: no cover - network dependent
+        logger.exception("Failed to create AI interview session")
+        raise AIServiceError("Could not start the interview service. Please try again shortly.") from exc
