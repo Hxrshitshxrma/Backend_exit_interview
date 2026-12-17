@@ -49,3 +49,41 @@ def engine():
         report,
         user,
     )  # noqa: F401
+
+    Base.metadata.create_all(eng)
+    yield eng
+    Base.metadata.drop_all(eng)
+
+
+@pytest.fixture()
+def db_session(engine):
+    connection = engine.connect()
+    transaction = connection.begin()
+    SessionLocal = sessionmaker(bind=connection, autoflush=False, autocommit=False)
+    session = SessionLocal()
+
+    yield session
+
+    session.close()
+    transaction.rollback()
+    connection.close()
+
+
+@pytest.fixture(autouse=True)
+def _disable_rate_limiting_by_default(monkeypatch):
+    """
+    The rate limiter's counters are process-lifetime, not per-request, and
+    every test's TestClient reports the same fake client IP — so without
+    this, unrelated tests across the whole suite would share one bucket
+    and start tripping 429s on each other after ~10 total calls to
+    register-company. Disabled globally here; the one test that actually
+    exercises the limiter (test_rate_limit_triggers_on_register_company)
+    re-enables it and resets counters for just that test.
+    """
+    from app.core.config import settings
+    from app.core.middleware import reset_rate_limits
+
+    monkeypatch.setattr(settings, "RATE_LIMIT_ENABLED", False)
+    reset_rate_limits()
+    yield
+    reset_rate_limits()
