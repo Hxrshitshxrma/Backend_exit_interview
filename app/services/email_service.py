@@ -39,3 +39,51 @@ def _send_raw(to_email: str, subject: str, body: str) -> EmailSendResult:
         return _send_via_sendgrid(to_email, subject, body)
     if provider == "ses":
         return _send_via_ses(to_email, subject, body)
+
+    logger.warning("Unknown EMAIL_PROVIDER=%s; falling back to console logging.", provider)
+    logger.info("[console email] to=%s subject=%s\n%s", to_email, subject, body)
+    return EmailSendResult(success=True, provider_response="console:fallback")
+
+
+def _send_via_resend(to_email: str, subject: str, body: str) -> EmailSendResult:
+    import httpx
+
+    try:
+        response = httpx.post(
+            "https://api.resend.com/emails",
+            headers={"Authorization": f"Bearer {settings.EMAIL_API_KEY}"},
+            json={
+                "from": f"{settings.EMAIL_FROM_NAME} <{settings.EMAIL_FROM_ADDRESS}>",
+                "to": [to_email],
+                "subject": subject,
+                "html": body,
+            },
+            timeout=10.0,
+        )
+        response.raise_for_status()
+        return EmailSendResult(success=True, provider_response=response.text)
+    except Exception as exc:  # pragma: no cover - network dependent
+        logger.exception("Resend send failed for %s", to_email)
+        return EmailSendResult(success=False, provider_response=str(exc))
+
+
+def _send_via_sendgrid(to_email: str, subject: str, body: str) -> EmailSendResult:
+    import httpx
+
+    try:
+        response = httpx.post(
+            "https://api.sendgrid.com/v3/mail/send",
+            headers={"Authorization": f"Bearer {settings.EMAIL_API_KEY}"},
+            json={
+                "personalizations": [{"to": [{"email": to_email}]}],
+                "from": {"email": settings.EMAIL_FROM_ADDRESS, "name": settings.EMAIL_FROM_NAME},
+                "subject": subject,
+                "content": [{"type": "text/html", "value": body}],
+            },
+            timeout=10.0,
+        )
+        response.raise_for_status()
+        return EmailSendResult(success=True, provider_response=f"status={response.status_code}")
+    except Exception as exc:  # pragma: no cover - network dependent
+        logger.exception("SendGrid send failed for %s", to_email)
+        return EmailSendResult(success=False, provider_response=str(exc))
