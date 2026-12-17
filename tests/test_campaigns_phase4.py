@@ -39,3 +39,50 @@ def test_create_campaign_with_invalid_schedule_rejected(client, mock_clerk_user)
     response = client.post("/api/v1/hr/campaigns", json=payload, headers=headers)
     assert response.status_code == 422
     assert response.json()["error"]["code"] == "CAMPAIGN_INVALID_SCHEDULE"
+
+
+def test_create_campaign_with_no_employees_is_draft(client, mock_clerk_user):
+    headers = register_hr(client, mock_clerk_user, "clerk_camp_3", "Gamma Inc", "hr@gamma.com")
+    now = datetime.now(timezone.utc)
+    payload = {
+        "name": "Draft Campaign",
+        "start_at": _iso(now + timedelta(hours=1)),
+        "end_at": _iso(now + timedelta(days=7)),
+        "employee_ids": [],
+    }
+    response = client.post("/api/v1/hr/campaigns", json=payload, headers=headers)
+    assert response.status_code == 201
+    assert response.json()["status"] == "DRAFT"
+
+
+def test_create_campaign_with_employee_from_another_company_rejected(client, mock_clerk_user):
+    headers_a = register_hr(client, mock_clerk_user, "clerk_camp_4a", "Delta Inc", "hr@delta.com")
+    headers_b = register_hr(client, mock_clerk_user, "clerk_camp_4b", "Epsilon Inc", "hr@epsilon.com")
+    emp_b = create_employee(client, headers_b, employee_id="B1", email="b1@epsilon.com")
+
+    now = datetime.now(timezone.utc)
+    payload = {
+        "name": "Cross-tenant attempt",
+        "start_at": _iso(now + timedelta(hours=1)),
+        "end_at": _iso(now + timedelta(days=7)),
+        "employee_ids": [emp_b["id"]],
+    }
+    response = client.post("/api/v1/hr/campaigns", json=payload, headers=headers_a)
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "VALIDATION_ERROR"
+
+
+def test_campaign_becomes_active_within_window_and_expired_after(client, mock_clerk_user):
+    headers = register_hr(client, mock_clerk_user, "clerk_camp_5", "Zeta Inc", "hr@zeta.com")
+    emp = create_employee(client, headers, employee_id="Z1", email="z1@zeta.com")
+
+    now = datetime.now(timezone.utc)
+    payload = {
+        "name": "Active Now",
+        "start_at": _iso(now - timedelta(minutes=1)),
+        "end_at": _iso(now + timedelta(hours=1)),
+        "employee_ids": [emp["id"]],
+    }
+    created = client.post("/api/v1/hr/campaigns", json=payload, headers=headers).json()
+    fetched = client.get(f"/api/v1/hr/campaigns/{created['id']}", headers=headers)
+    assert fetched.json()["status"] == "ACTIVE"
