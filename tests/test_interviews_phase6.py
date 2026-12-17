@@ -37,3 +37,43 @@ def _onboard_employee_with_active_campaign(client, mock_clerk_user, db_session, 
         },
         headers=headers,
     ).json()
+
+    captured_urls = _capture_invitation_token(monkeypatch)
+    client.post(f"/api/v1/hr/campaigns/{campaign['id']}/invitations", json={}, headers=headers)
+    raw_token = captured_urls[0].split("token=")[1]
+
+    mock_clerk_user(clerk_employee_id)
+    access = client.post(
+        "/api/v1/auth/employee-access",
+        json={"token": raw_token},
+        headers=auth_header(f"token-{clerk_employee_id}"),
+    )
+    assert access.status_code == 200
+
+    return headers, emp, campaign, auth_header(f"token-{clerk_employee_id}")
+
+
+def test_start_interview_happy_path_uses_ai_stub(client, mock_clerk_user, db_session, monkeypatch):
+    hr_headers, emp, campaign, employee_headers = _onboard_employee_with_active_campaign(
+        client,
+        mock_clerk_user,
+        db_session,
+        monkeypatch,
+        clerk_hr_id="clerk_iv_1_hr",
+        clerk_employee_id="clerk_iv_1_emp",
+        company_name="Umbra Co",
+        hr_email="hr@umbra.com",
+        employee_email="emp@umbra.com",
+        start_offset=timedelta(minutes=-1),
+        end_offset=timedelta(hours=1),
+    )
+
+    response = client.post("/api/v1/employee/interview/start", headers=employee_headers)
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "IN_PROGRESS"
+    assert body["session_id"].startswith("stub-")
+    assert body["interview_url"] is not None
+
+    status_resp = client.get("/api/v1/employee/interview/status", headers=employee_headers)
+    assert status_resp.json()["status"] == "IN_PROGRESS"
