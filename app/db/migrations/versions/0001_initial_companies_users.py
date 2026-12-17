@@ -34,3 +34,39 @@ def upgrade() -> None:
         sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
     )
     op.create_index("ix_companies_slug", "companies", ["slug"], unique=True)
+
+    user_role_enum.create(op.get_bind(), checkfirst=True)
+
+    op.create_table(
+        "users",
+        sa.Column("id", postgresql.UUID(as_uuid=True), primary_key=True),
+        sa.Column("clerk_user_id", sa.String(length=255), nullable=False),
+        sa.Column(
+            "company_id",
+            postgresql.UUID(as_uuid=True),
+            sa.ForeignKey("companies.id", ondelete="CASCADE"),
+            nullable=False,
+        ),
+        sa.Column("role", user_role_enum, nullable=False),
+        sa.Column("name", sa.String(length=255), nullable=False),
+        sa.Column("email", sa.String(length=255), nullable=False),
+        sa.Column("employee_id", postgresql.UUID(as_uuid=True), nullable=True),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
+    )
+    op.create_index("ix_users_clerk_user_id", "users", ["clerk_user_id"], unique=True)
+    op.create_index("ix_users_company_id", "users", ["company_id"])
+    op.create_index("ix_users_email", "users", ["email"])
+    op.create_index("ix_users_employee_id", "users", ["employee_id"])
+
+
+def downgrade() -> None:
+    op.drop_index("ix_users_employee_id", table_name="users")
+    op.drop_index("ix_users_email", table_name="users")
+    op.drop_index("ix_users_company_id", table_name="users")
+    op.drop_index("ix_users_clerk_user_id", table_name="users")
+    op.drop_table("users")
+    user_role_enum.drop(op.get_bind(), checkfirst=True)
+
+    op.drop_index("ix_companies_slug", table_name="companies")
+    op.drop_table("companies")
