@@ -46,3 +46,45 @@ app = FastAPI(
     openapi_url="/openapi.json",
     lifespan=lifespan,
 )
+
+# ----------------------------------------------------------------------
+# CORS — only the configured frontend origin(s), never a wildcard in prod.
+# ----------------------------------------------------------------------
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.cors_origins,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# Security headers on every response, and a lightweight rate limit on the
+# few identity-bootstrapping endpoints that don't yet have a real session
+# to scope against. See app/core/middleware.py.
+app.add_middleware(SecurityHeadersMiddleware)
+app.add_middleware(RateLimitMiddleware)
+
+
+# ----------------------------------------------------------------------
+# Standardized error responses: {"error": {"code": ..., "message": ...}}
+# ----------------------------------------------------------------------
+@app.exception_handler(AppError)
+async def app_error_handler(request: Request, exc: AppError) -> JSONResponse:
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={"error": {"code": exc.code.value, "message": exc.message}},
+    )
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
+    return JSONResponse(
+        status_code=422,
+        content={
+            "error": {
+                "code": ErrorCode.VALIDATION_ERROR.value,
+                "message": "The request failed validation.",
+                "details": exc.errors(),
+            }
+        },
+    )
