@@ -81,3 +81,45 @@ def require_hr(current_user: User = Depends(get_current_user)) -> User:
         raise ForbiddenError("This endpoint is restricted to HR users.")
     return current_user
 
+
+def require_hr_admin(current_user: User = Depends(get_current_user)) -> User:
+    """HR_ADMIN only — for destructive/administrative actions."""
+    if current_user.role != UserRole.HR_ADMIN:
+        raise ForbiddenError("This endpoint is restricted to HR administrators.")
+    return current_user
+
+
+def require_employee(current_user: User = Depends(get_current_user)) -> User:
+    if current_user.role != UserRole.EMPLOYEE:
+        raise ForbiddenError("This endpoint is restricted to employee accounts.")
+    return current_user
+
+
+class TenantContext:
+    """
+    Convenience bundle passed into services/repositories so tenant scoping
+    is explicit and impossible to forget: every company-scoped query should
+    take a TenantContext (or at minimum a company_id) rather than trusting
+    any company_id that arrives in a request body or query string.
+    """
+
+    def __init__(self, user: User):
+        self.user = user
+        self.company_id = user.company_id
+        self.role = user.role
+
+
+def get_tenant_context(current_user: User = Depends(get_current_user)) -> TenantContext:
+    return TenantContext(current_user)
+
+
+def verify_ai_webhook(x_webhook_secret: str | None = Header(default=None, alias="X-Webhook-Secret")) -> None:
+    """
+    Authenticates inbound calls FROM the AI Interview service (never from
+    the frontend) using a shared secret, never a Clerk token — the AI
+    service has no Clerk identity of its own. See
+    app.core.security.verify_internal_webhook_secret.
+    """
+    from app.core.security import verify_internal_webhook_secret
+
+    verify_internal_webhook_secret(x_webhook_secret)
