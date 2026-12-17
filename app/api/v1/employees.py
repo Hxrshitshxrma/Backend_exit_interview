@@ -50,3 +50,32 @@ def list_employees(
     return PaginatedResponse(
         items=[EmployeeResponse.model_validate(e) for e in items], page=page, limit=limit, total=total
     )
+
+
+@router.post(
+    "",
+    response_model=EmployeeResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Create a single employee",
+)
+def create_employee(
+    payload: EmployeeCreateRequest,
+    db: Session = Depends(get_db),
+    tenant: TenantContext = Depends(get_tenant_context),
+) -> EmployeeResponse:
+    employee = employee_service.create_employee(db, tenant.company_id, payload, tenant.user.id)
+    return EmployeeResponse.model_validate(employee)
+
+
+@router.get(
+    "/{employee_pk}",
+    response_model=EmployeeResponse,
+    summary="Get a single employee by system ID",
+)
+def get_employee(
+    employee_pk: uuid.UUID,
+    db: Session = Depends(get_db),
+    tenant: TenantContext = Depends(get_tenant_context),
+) -> EmployeeResponse:
+    employee = employee_service.get_employee_or_404(db, tenant.company_id, employee_pk)
+    return EmployeeResponse.model_validate(employee)
