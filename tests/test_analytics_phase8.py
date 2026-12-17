@@ -78,3 +78,44 @@ def test_analytics_aggregates_across_completed_interviews(client, mock_clerk_use
         client, mock_clerk_user, monkeypatch, hr_headers, emp3, campaign["id"], "clerk_an_1_e3",
         {"summary": "Relocation.", "satisfaction_score": 9.0, "exit_reasons": ["Relocation"], "themes": ["Culture"], "recommendations": ["Remote options"]},
     )
+
+    response = client.get("/api/v1/hr/analytics", headers=hr_headers)
+    assert response.status_code == 200
+    body = response.json()
+
+    assert body["total_assigned"] == 3
+    assert body["total_completed"] == 3
+    assert body["completion_rate"] == 100.0
+    assert body["overall_satisfaction"] == round((8.0 + 6.0 + 9.0) / 3, 2)
+
+    dept_participation = {d["department"]: d for d in body["department_participation"]}
+    assert dept_participation["Engineering"]["assigned_count"] == 2
+    assert dept_participation["Engineering"]["completed_count"] == 2
+    assert dept_participation["Sales"]["completed_count"] == 1
+
+    reasons = {r["label"]: r["count"] for r in body["common_exit_reasons"]}
+    assert reasons["Compensation"] == 2
+
+    # 3 completed results meets the privacy threshold -> comments included.
+    assert len(body["key_comments"]) == 3
+
+    # No employee-identifying fields anywhere in the top-level response shape.
+    for key in body:
+        assert key not in ("employee_id", "employee_name", "transcript")
+
+
+def test_analytics_hides_key_comments_below_privacy_threshold(client, mock_clerk_user, monkeypatch):
+    hr_headers = register_hr(client, mock_clerk_user, "clerk_an_2_hr", "Vega Co", "hr@vega.com")
+    now = datetime.now(timezone.utc)
+    emp = create_employee(client, hr_headers, employee_id="V1", email="v1@vega.com", department="Engineering")
+
+    campaign = client.post(
+        "/api/v1/hr/campaigns",
+        json={
+            "name": "Small Campaign",
+            "start_at": _iso(now - timedelta(minutes=1)),
+            "end_at": _iso(now + timedelta(hours=1)),
+            "employee_ids": [emp["id"]],
+        },
+        headers=hr_headers,
+    ).json()
