@@ -134,3 +134,41 @@ def send_invitations(
             subject=f"You're invited: {campaign.name} exit interview",
             result=result,
         )
+
+        assignment.invitation_status = InvitationStatus.SENT if result.success else InvitationStatus.FAILED
+        assignment.invited_at = datetime.now(timezone.utc)
+        db.add(assignment)
+
+        if result.success and employee.status == EmployeeStatus.ACTIVE:
+            employee.status = EmployeeStatus.INVITED
+            db.add(employee)
+
+        if result.success:
+            sent_count += 1
+            results.append(BulkEmailResultItem(employee_id=employee.id, status="SENT"))
+        else:
+            failed_count += 1
+            results.append(BulkEmailResultItem(employee_id=employee.id, status="FAILED", message=result.provider_response))
+
+    db.flush()
+    audit_service.log(
+        db,
+        company_id=company_id,
+        user_id=actor_user_id,
+        action=AuditAction.CAMPAIGN_INVITATIONS_SENT,
+        resource_type="campaign",
+        resource_id=campaign_id,
+        extra_data={"sent_count": sent_count, "failed_count": failed_count},
+    )
+    return BulkEmailResponse(sent_count=sent_count, failed_count=failed_count, skipped_count=skipped_count, results=results)
+
+
+def send_reminders(
+    db: Session,
+    company_id: uuid.UUID,
+    campaign_id: uuid.UUID,
+    employee_ids: list[uuid.UUID] | None,
+    actor_user_id: uuid.UUID | None = None,
+) -> BulkEmailResponse:
+    campaign = campaign_service.get_campaign_or_404(db, company_id, campaign_id)
+    _require_active_or_scheduled_campaign(campaign)
