@@ -73,3 +73,33 @@ def create_campaign(
 ) -> CampaignResponse:
     campaign = campaign_service.create_campaign(db, tenant.company_id, current_user.id, payload)
     return _to_response(campaign)
+
+
+@router.get("/{campaign_id}", response_model=CampaignDetailResponse, summary="Get campaign detail")
+def get_campaign(
+    campaign_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    tenant: TenantContext = Depends(get_tenant_context),
+) -> CampaignDetailResponse:
+    campaign = campaign_service.get_campaign_or_404(db, tenant.company_id, campaign_id)
+    return _to_detail_response(campaign)
+
+
+@router.put("/{campaign_id}", response_model=CampaignDetailResponse, summary="Update a campaign")
+def update_campaign(
+    campaign_id: uuid.UUID,
+    payload: CampaignUpdateRequest,
+    db: Session = Depends(get_db),
+    tenant: TenantContext = Depends(get_tenant_context),
+) -> CampaignDetailResponse:
+    campaign = campaign_service.update_campaign(db, tenant.company_id, campaign_id, payload, tenant.user.id)
+    return _to_detail_response(campaign)
+
+
+@router.delete("/{campaign_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Delete or cancel a campaign")
+def delete_campaign(
+    campaign_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    tenant: TenantContext = Depends(get_tenant_context),
+) -> None:
+    campaign_service.delete_campaign(db, tenant.company_id, campaign_id, tenant.user.id)
