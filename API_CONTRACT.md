@@ -77,3 +77,43 @@ Response: `{interview_id, session_id, status, interview_url}`. `session_id`/`int
 | POST | `/api/v1/internal/ai/interview-completed` | ✅ Phase 7 | Auth: `X-Webhook-Secret` header (== `AI_INTERNAL_WEBHOOK_SECRET`), NOT a Clerk token. Body: `{ai_session_id, status: "COMPLETED"\|"ERROR", completed_at?, result?: {transcript?, summary?, satisfaction_score?, exit_reasons[], themes[], recommendations[]}, raw?}`. Idempotent — redelivering an already-processed `ai_session_id` is a safe no-op. This is our defined contract pending the real AI service's exact shape (see `app/schemas/interview_completion.py`). |
 
 ## Analytics / Reports
+
+| Method | Path | Status | Notes |
+|---|---|---|---|
+| GET | `/api/v1/hr/analytics` | ✅ Phase 8 | Fully aggregated: `overall_satisfaction`, `completion_rate`, `department_participation[]`, `department_satisfaction[]`, `common_exit_reasons[]`, `common_themes[]`, `recommendations[]`, `key_comments[]`. `key_comments` is empty unless ≥3 completed interviews exist for the company (data-minimization — see `analytics_service.py`). Never includes an `employee_id`, name, or transcript. |
+| GET | `/api/v1/hr/reports` | ✅ Phase 9 | Paginated list of previously generated reports |
+| POST | `/api/v1/hr/reports/generate` | ✅ Phase 9 | Body: `{campaign_id?, format: "PDF"\|"EXCEL"}`. Synchronous — returns once generated. `status: "FAILED"` with `error_message` is a 200, not an HTTP error (the request was valid; generation itself failed). |
+| GET | `/api/v1/hr/reports/{report_id}` | ✅ Phase 9 | Metadata only |
+| GET | `/api/v1/hr/reports/{report_id}/download` | ✅ Phase 9 | Returns the actual file bytes with the correct `Content-Type` and `Content-Disposition: attachment` |
+
+## Error format (all endpoints)
+
+```json
+{
+  "error": {
+    "code": "INTERVIEW_NOT_AVAILABLE",
+    "message": "Your interview is not currently available."
+  }
+}
+```
+
+Codes currently defined (`app/core/exceptions.py`): `UNAUTHORIZED`,
+`FORBIDDEN`, `NOT_FOUND`, `VALIDATION_ERROR`, `CONFLICT`,
+`INTERVIEW_NOT_AVAILABLE`, `INTERVIEW_ALREADY_COMPLETED`,
+`CAMPAIGN_EXPIRED`, `CAMPAIGN_INVALID_SCHEDULE`, `IMPORT_VALIDATION_FAILED`,
+`UNSUPPORTED_FILE_TYPE`, `FILE_TOO_LARGE`, `AI_SERVICE_ERROR`,
+`INTERNAL_ERROR`.
+
+## List response format (all list endpoints)
+
+```json
+{ "items": [...], "page": 1, "limit": 20, "total": 120 }
+```
+
+
+## Security & audit (Phase 10)
+
+- **Response headers**: every response includes `X-Content-Type-Options`, `X-Frame-Options: DENY`, `Referrer-Policy`; API responses (`/api/v1/*`) also get `Cache-Control: no-store`. `Strict-Transport-Security` is added when `APP_ENV=production`.
+- **Rate limiting**: `POST /auth/register-company` and `POST /auth/employee-access` are limited to 10 requests/60s per client IP; the internal webhook to 60/60s. In-process only — see `DEPLOYMENT.md` for the multi-instance caveat. Returns `429` with code `RATE_LIMITED`.
+- **Audit trail**: every significant write (employee/campaign CRUD, import confirmation, invitations/reminders sent, interview started/completed, report generated, company registered, invitation redeemed) is recorded in `audit_logs` with actor, action, resource, and a small amount of non-sensitive context — never transcripts or full PII. Not yet exposed via an API endpoint (internal/db-only for now).
+- **Fail-fast startup**: in `APP_ENV=production`, the app refuses to start if `SECRET_KEY`, `CLERK_JWKS_URL`/`CLERK_JWT_KEY`, `DATABASE_URL`, `AI_INTERNAL_WEBHOOK_SECRET`, or `FRONTEND_URL` are missing or still placeholder values.
