@@ -135,3 +135,39 @@ def test_employee_access_token_redemption_creates_employee_user(client, mock_cle
     body = access_response.json()
     assert body["role"] == "EMPLOYEE"
     assert body["email"] == "s1@solace.com"
+
+    me = client.get("/api/v1/employee/me", headers=auth_header("token-clerk_employee_s1"))
+    assert me.status_code == 200
+    assert me.json()["employee_id"] == "S1"
+
+
+def test_employee_access_token_cannot_be_reused(client, mock_clerk_user, monkeypatch):
+    headers = register_hr(client, mock_clerk_user, "clerk_inv_7", "Tundra Inc", "hr@tundra.com")
+    emp = create_employee(client, headers, employee_id="T1", email="t1@tundra.com")
+    campaign = _create_active_campaign(client, headers, [emp["id"]])
+
+    captured_urls = []
+
+    def _capture_send_invitation(to_email, employee_name, campaign_name, access_url):
+        from app.services.email_service import EmailSendResult
+
+        captured_urls.append(access_url)
+        return EmailSendResult(success=True, provider_response="captured")
+
+    import app.services.invitation_service as invitation_service_module
+
+    monkeypatch.setattr(invitation_service_module.email_service, "send_invitation", _capture_send_invitation)
+    client.post(f"/api/v1/hr/campaigns/{campaign['id']}/invitations", json={}, headers=headers)
+    raw_token = captured_urls[0].split("token=")[1]
+
+    mock_clerk_user("clerk_employee_t1_a")
+    first = client.post(
+        "/api/v1/auth/employee-access", json={"token": raw_token}, headers=auth_header("token-a")
+    )
+    assert first.status_code == 200
+
+    mock_clerk_user("clerk_employee_t1_b")
+    second = client.post(
+        "/api/v1/auth/employee-access", json={"token": raw_token}, headers=auth_header("token-b")
+    )
+    assert second.status_code == 404
