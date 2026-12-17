@@ -73,3 +73,39 @@ def handle_interview_completed(db: Session, payload: InterviewCompletedWebhookRe
     # (no duplicate InterviewResult row, no duplicate confirmation email).
     if session.status == InterviewSessionStatus.COMPLETED:
         return session
+
+    completed_at = payload.completed_at or datetime.now(timezone.utc)
+
+    session.status = InterviewSessionStatus.COMPLETED
+    session.completed_at = completed_at
+    db.add(session)
+
+    result_payload = payload.result
+    db.add(
+        InterviewResult(
+            id=uuid.uuid4(),
+            company_id=session.company_id,
+            employee_id=session.employee_id,
+            campaign_id=session.campaign_id,
+            interview_session_id=session.id,
+            transcript=result_payload.transcript if result_payload else None,
+            summary=result_payload.summary if result_payload else None,
+            satisfaction_score=result_payload.satisfaction_score if result_payload else None,
+            exit_reasons=result_payload.exit_reasons if result_payload else [],
+            themes=result_payload.themes if result_payload else [],
+            recommendations=result_payload.recommendations if result_payload else [],
+            raw_ai_payload=payload.raw,
+        )
+    )
+
+    assignment = campaign_repo.get_assignment(db, session.campaign_id, session.employee_id)
+    if assignment is not None:
+        assignment.interview_status = CampaignInterviewStatus.COMPLETED
+        assignment.completed_at = completed_at
+        db.add(assignment)
+
+    employee = db.get(Employee, session.employee_id)
+    campaign_name = "your exit interview"
+    if employee is not None:
+        employee.status = EmployeeStatus.INTERVIEW_COMPLETED
+        db.add(employee)
