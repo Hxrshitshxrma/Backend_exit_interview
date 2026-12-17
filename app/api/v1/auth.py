@@ -44,3 +44,34 @@ def register_company(
     db: Session = Depends(get_db),
 ) -> CurrentUserResponse:
     from app.api.dependencies import _extract_bearer_token  # local import avoids circularity at module load
+
+    token = _extract_bearer_token(authorization)
+    claims = verify_clerk_token(token)
+
+    user = register_company_and_admin(db, claims.clerk_user_id, payload)
+    return CurrentUserResponse.model_validate(user)
+
+
+@router.post(
+    "/employee-access",
+    response_model=CurrentUserResponse,
+    summary="Redeem an invitation token to link a Clerk identity to an employee record",
+    description=(
+        "Called after an employee authenticates with Clerk client-side, using the "
+        "token from their invitation/reminder email. Creates the EMPLOYEE-role user "
+        "and marks the invitation ACCEPTED. 404 if the token is invalid/expired; "
+        "409 if this Clerk identity is already provisioned."
+    ),
+)
+def employee_access(
+    payload: EmployeeAccessRequest,
+    authorization: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> CurrentUserResponse:
+    from app.api.dependencies import _extract_bearer_token
+
+    token = _extract_bearer_token(authorization)
+    claims = verify_clerk_token(token)
+
+    user = redeem_employee_access_token(db, claims.clerk_user_id, payload.token)
+    return CurrentUserResponse.model_validate(user)
