@@ -52,3 +52,28 @@ def upgrade() -> None:
         sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
     )
     op.create_index("ix_employee_imports_company_id", "employee_imports", ["company_id"])
+
+    op.create_table(
+        "employee_import_errors",
+        sa.Column("id", postgresql.UUID(as_uuid=True), primary_key=True),
+        sa.Column(
+            "import_id",
+            postgresql.UUID(as_uuid=True),
+            sa.ForeignKey("employee_imports.id", ondelete="CASCADE"),
+            nullable=False,
+        ),
+        sa.Column("row_number", sa.Integer(), nullable=False),
+        sa.Column("field", sa.String(length=100), nullable=False),
+        sa.Column("message", sa.String(length=500), nullable=False),
+    )
+    op.create_index("ix_employee_import_errors_import_id", "employee_import_errors", ["import_id"])
+
+
+def downgrade() -> None:
+    op.drop_index("ix_employee_import_errors_import_id", table_name="employee_import_errors")
+    op.drop_table("employee_import_errors")
+
+    op.drop_index("ix_employee_imports_company_id", table_name="employee_imports")
+    op.drop_table("employee_imports")
+
+    import_status_enum.drop(op.get_bind(), checkfirst=True)
