@@ -87,3 +87,24 @@ def _send_via_sendgrid(to_email: str, subject: str, body: str) -> EmailSendResul
     except Exception as exc:  # pragma: no cover - network dependent
         logger.exception("SendGrid send failed for %s", to_email)
         return EmailSendResult(success=False, provider_response=str(exc))
+
+
+def _send_via_ses(to_email: str, subject: str, body: str) -> EmailSendResult:
+    try:
+        import boto3
+
+        client = boto3.client(
+            "ses",
+            region_name=settings.AWS_REGION,
+            aws_access_key_id=settings.AWS_ACCESS_KEY_ID or None,
+            aws_secret_access_key=settings.AWS_SECRET_ACCESS_KEY or None,
+        )
+        response = client.send_email(
+            Source=f"{settings.EMAIL_FROM_NAME} <{settings.EMAIL_FROM_ADDRESS}>",
+            Destination={"ToAddresses": [to_email]},
+            Message={"Subject": {"Data": subject}, "Body": {"Html": {"Data": body}}},
+        )
+        return EmailSendResult(success=True, provider_response=str(response.get("MessageId", "")))
+    except Exception as exc:  # pragma: no cover - network dependent
+        logger.exception("SES send failed for %s", to_email)
+        return EmailSendResult(success=False, provider_response=str(exc))
