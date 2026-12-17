@@ -54,3 +54,22 @@ def _notify_hr_admins(db: Session, company_id: uuid.UUID, employee_name: str, ca
                 provider_response=result.provider_response,
             )
         )
+
+
+def handle_interview_completed(db: Session, payload: InterviewCompletedWebhookRequest) -> InterviewSession:
+    session = interview_repo.get_by_ai_session_id(db, payload.ai_session_id)
+    if session is None:
+        raise NotFoundError(f"No interview session found for ai_session_id={payload.ai_session_id!r}.")
+
+    if payload.status == "ERROR":
+        if session.status != InterviewSessionStatus.COMPLETED:
+            session.status = InterviewSessionStatus.ERROR
+            db.add(session)
+            db.flush()
+        return session
+
+    # Idempotency: the AI service may retry a webhook delivery. If we've
+    # already processed this session's completion, do nothing further
+    # (no duplicate InterviewResult row, no duplicate confirmation email).
+    if session.status == InterviewSessionStatus.COMPLETED:
+        return session
