@@ -168,3 +168,36 @@ def test_start_interview_when_already_completed_is_rejected(client, mock_clerk_u
         start_offset=timedelta(minutes=-1),
         end_offset=timedelta(hours=1),
     )
+
+    client.post("/api/v1/employee/interview/start", headers=employee_headers)
+
+    # Simulate completion directly (Phase 7 will do this via the AI webhook).
+    from app.models.campaign_employee import CampaignEmployee, CampaignInterviewStatus
+
+    assignment = (
+        db_session.query(CampaignEmployee)
+        .filter(CampaignEmployee.campaign_id == campaign["id"], CampaignEmployee.employee_id == emp["id"])
+        .first()
+    )
+    assignment.interview_status = CampaignInterviewStatus.COMPLETED
+    db_session.flush()
+
+    response = client.post("/api/v1/employee/interview/start", headers=employee_headers)
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "INTERVIEW_ALREADY_COMPLETED"
+
+
+def test_start_interview_for_disabled_employee_is_forbidden(client, mock_clerk_user, db_session, monkeypatch):
+    _, emp, campaign, employee_headers = _onboard_employee_with_active_campaign(
+        client,
+        mock_clerk_user,
+        db_session,
+        monkeypatch,
+        clerk_hr_id="clerk_iv_6_hr",
+        clerk_employee_id="clerk_iv_6_emp",
+        company_name="Zircon Co",
+        hr_email="hr@zircon.com",
+        employee_email="emp@zircon.com",
+        start_offset=timedelta(minutes=-1),
+        end_offset=timedelta(hours=1),
+    )
