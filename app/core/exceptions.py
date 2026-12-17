@@ -79,3 +79,39 @@ class NotFoundError(AppError):
 class ConflictError(AppError):
     status_code = status.HTTP_409_CONFLICT
     code = ErrorCode.CONFLICT
+
+    def __init__(self, message: str = "The request conflicts with the current state of the resource."):
+        super().__init__(message)
+
+
+class ValidationAppError(AppError):
+    status_code = 422
+    code = ErrorCode.VALIDATION_ERROR
+
+    def __init__(self, message: str = "The request failed validation."):
+        super().__init__(message)
+
+
+class InterviewNotAvailableError(AppError):
+    status_code = status.HTTP_409_CONFLICT
+    code = ErrorCode.INTERVIEW_NOT_AVAILABLE
+
+    def __init__(self, message: str = "Your interview is not currently available."):
+        super().__init__(message)
+
+
+class InterviewAlreadyCompletedError(AppError):
+    status_code = status.HTTP_409_CONFLICT
+    code = ErrorCode.INTERVIEW_ALREADY_COMPLETED
+
+    def __init__(self, message: str = "This interview has already been completed."):
+        super().__init__(message)
+
+
+class CampaignExpiredError(AppError):
+    status_code = status.HTTP_409_CONFLICT
+    code = ErrorCode.CAMPAIGN_EXPIRED
+
+    def __init__(self, message: str = "This campaign has expired."):
+        super().__init__(message)
+
