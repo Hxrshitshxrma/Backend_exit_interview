@@ -120,3 +120,39 @@ def test_webhook_completes_interview_and_propagates_status(client, mock_clerk_us
     )
     assert response.status_code == 200
     assert response.json()["status"] == "COMPLETED"
+
+    # Employee-side status reflects completion.
+    mock_clerk_user("clerk_c7_2_emp")
+    status_resp = client.get("/api/v1/employee/interview/status", headers=employee_headers)
+    assert status_resp.json()["status"] == "COMPLETED"
+
+    # Employee record status updated.
+    employee_detail = client.get(f"/api/v1/hr/employees/{emp['id']}", headers=hr_headers).json()
+    assert employee_detail["status"] == "INTERVIEW_COMPLETED"
+
+    # Campaign detail shows the assignment as completed.
+    campaign_detail = client.get(f"/api/v1/hr/campaigns/{campaign['id']}", headers=hr_headers).json()
+    assert campaign_detail["assignments"][0]["interview_status"] == "COMPLETED"
+    assert campaign_detail["completed_count"] == 1
+
+    # Re-starting the interview is now rejected.
+    restart = client.post("/api/v1/employee/interview/start", headers=employee_headers)
+    assert restart.status_code == 409
+    assert restart.json()["error"]["code"] == "INTERVIEW_ALREADY_COMPLETED"
+
+
+def test_webhook_is_idempotent_on_redelivery(client, mock_clerk_user, monkeypatch):
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "AI_INTERNAL_WEBHOOK_SECRET", "test-webhook-secret")
+
+    hr_headers, emp, campaign, employee_headers, ai_session_id = _onboard_and_start_interview(
+        client,
+        mock_clerk_user,
+        monkeypatch,
+        clerk_hr_id="clerk_c7_3_hr",
+        clerk_employee_id="clerk_c7_3_emp",
+        company_name="Polaris Co",
+        hr_email="hr@polaris.com",
+        employee_email="emp@polaris.com",
+    )
