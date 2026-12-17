@@ -66,3 +66,35 @@ directly.
 Choose this over Express Mode if you need custom VPC networking, WAF in
 front of the ALB, non-default scaling policies, or multiple services
 sharing infrastructure in ways Express Mode's defaults don't cover.
+
+## Option C — Existing App Runner customers only
+
+If your AWS account already used App Runner before April 30, 2026, it
+remains fully available: create a service from the same ECR image,
+port `8000`, health check `/health`, and reference the same Secrets
+Manager entries — functionally identical to Option A's setup, just
+through the App Runner console instead of ECS Express Mode.
+
+## Migrations
+
+`scripts/entrypoint.sh` runs `alembic upgrade head` automatically before
+starting the server, on every container start. This is safe (migrations
+are additive and idempotent — Alembic tracks the applied revision), but
+for a multi-task deployment, only one task's migration run actually does
+work; the others see "already at head" and continue immediately. No
+separate migration step is required in the deploy pipeline.
+
+## Logging
+
+Both `access` and `error` gunicorn logs go to stdout/stderr (`--access-logfile -`,
+`--error-logfile -`), which is what CloudWatch Logs (via the `awslogs`
+ECS log driver, or App Runner's built-in log capture) expects.
+
+## Zero-downtime deploys
+
+- ECS: use a rolling deployment with `minimumHealthyPercent: 100`,
+  `maximumPercent: 200`, and the ALB health check on `/health` — new tasks
+  must pass health checks before old ones are drained.
+- App Runner: rolling deploys are automatic.
+- Gunicorn's `--graceful-timeout 30` gives in-flight requests 30s to
+  finish before a worker is force-killed during a deploy/restart.
