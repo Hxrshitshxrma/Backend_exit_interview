@@ -74,3 +74,34 @@ phase breakdown). Each phase is a working increment on top of the last.
       individually verified with real requests, not just written. Docker:
       multi-stage non-root image, gunicorn+uvicorn workers, healthcheck,
       migration-on-start entrypoint; see `DEPLOYMENT.md` for the AWS path.
+
+## Local setup
+
+```bash
+python -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+
+cp .env.example .env
+# fill in DATABASE_URL (Neon), CLERK_JWKS_URL, CLERK_ISSUER, etc.
+
+# Run migrations
+alembic upgrade head
+
+# Run the API
+uvicorn app.main:app --reload
+```
+
+Visit `http://localhost:8000/docs` for interactive OpenAPI documentation.
+
+## Running with Docker
+
+```bash
+docker compose up --build
+```
+
+This starts the API plus a local throwaway Postgres container for
+development. **Production/staging always use Neon** — just point
+`DATABASE_URL` at your Neon connection string; nothing else changes.
+
+## Running tests
