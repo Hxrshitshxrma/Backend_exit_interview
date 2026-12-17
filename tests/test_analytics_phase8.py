@@ -119,3 +119,37 @@ def test_analytics_hides_key_comments_below_privacy_threshold(client, mock_clerk
         },
         headers=hr_headers,
     ).json()
+
+    _complete_interview_for(
+        client, mock_clerk_user, monkeypatch, hr_headers, emp, campaign["id"], "clerk_an_2_e1",
+        {"summary": "This would be identifiable in a company this small.", "satisfaction_score": 5.0},
+    )
+
+    response = client.get("/api/v1/hr/analytics", headers=hr_headers).json()
+    assert response["total_completed"] == 1
+    assert response["key_comments"] == []
+
+
+def test_analytics_scoped_to_company(client, mock_clerk_user, monkeypatch):
+    hr_headers_a = register_hr(client, mock_clerk_user, "clerk_an_3_hr_a", "Willow Co", "hr@willow.com")
+    now = datetime.now(timezone.utc)
+    emp = create_employee(client, hr_headers_a, employee_id="W1", email="w1@willow.com")
+    campaign = client.post(
+        "/api/v1/hr/campaigns",
+        json={
+            "name": "Willow Campaign",
+            "start_at": _iso(now - timedelta(minutes=1)),
+            "end_at": _iso(now + timedelta(hours=1)),
+            "employee_ids": [emp["id"]],
+        },
+        headers=hr_headers_a,
+    ).json()
+    _complete_interview_for(
+        client, mock_clerk_user, monkeypatch, hr_headers_a, emp, campaign["id"], "clerk_an_3_emp",
+        {"summary": "x", "satisfaction_score": 3.0},
+    )
+
+    hr_headers_b = register_hr(client, mock_clerk_user, "clerk_an_3_hr_b", "Yew Co", "hr@yew.com")
+    response = client.get("/api/v1/hr/analytics", headers=hr_headers_b).json()
+    assert response["total_completed"] == 0
+    assert response["overall_satisfaction"] is None
