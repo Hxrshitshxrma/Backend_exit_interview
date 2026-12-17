@@ -88,3 +88,31 @@ async def validation_error_handler(request: Request, exc: RequestValidationError
             }
         },
     )
+
+
+@app.exception_handler(Exception)
+async def unhandled_error_handler(request: Request, exc: Exception) -> JSONResponse:
+    # Never leak stack traces / internals to the client.
+    logger.exception("Unhandled error on %s %s", request.method, request.url.path)
+    return JSONResponse(
+        status_code=500,
+        content={
+            "error": {
+                "code": ErrorCode.INTERNAL_ERROR.value,
+                "message": "An unexpected error occurred. Please try again.",
+            }
+        },
+    )
+
+
+@app.get("/health", tags=["meta"], summary="Liveness/readiness probe")
+def health_check() -> dict:
+    return {"status": "ok", "env": settings.APP_ENV}
+
+
+# ----------------------------------------------------------------------
+# Mount versioned API
+# ----------------------------------------------------------------------
+from app.api.v1.router import api_router  # noqa: E402  (import after app/middleware setup)
+
+app.include_router(api_router, prefix=settings.API_V1_PREFIX)
