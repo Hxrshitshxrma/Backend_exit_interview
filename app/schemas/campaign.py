@@ -32,3 +32,38 @@ class CampaignUpdateRequest(BaseModel):
         default=None,
         description="If provided, REPLACES the full assigned employee list. Omit to leave assignments untouched.",
     )
+
+
+class CampaignAssignmentResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    employee_id: uuid.UUID
+    invitation_status: InvitationStatus
+    interview_status: CampaignInterviewStatus
+    invited_at: datetime | None
+    last_reminded_at: datetime | None
+    completed_at: datetime | None
+
+
+class CampaignResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    company_id: uuid.UUID
+    name: str
+    description: str | None
+    instructions: str | None
+    start_at: datetime
+    end_at: datetime
+    status: CampaignStatus
+    created_by: uuid.UUID | None
+    created_at: datetime
+    updated_at: datetime
+
+    employee_count: int = 0
+    invited_count: int = 0
+    completed_count: int = 0
+
+
+class CampaignDetailResponse(CampaignResponse):
+    assignments: list[CampaignAssignmentResponse] = Field(default_factory=list)
