@@ -30,3 +30,36 @@ class InterviewSessionStatus(str, enum.Enum):
     EXPIRED = "EXPIRED"
     CANCELLED = "CANCELLED"
     ERROR = "ERROR"
+
+
+class InterviewSession(Base, UUIDPrimaryKeyMixin, TimestampMixin):
+    __tablename__ = "interview_sessions"
+    __table_args__ = (
+        # One session per employee per campaign — "start" is idempotent and
+        # resumes this row rather than ever creating a second one.
+        UniqueConstraint("employee_id", "campaign_id", name="uq_interview_session_employee_campaign"),
+    )
+
+    company_id: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("companies.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    employee_id: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("employees.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    campaign_id: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("campaigns.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+
+    ai_session_id: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
+
+    status: Mapped[InterviewSessionStatus] = mapped_column(
+        SAEnum(InterviewSessionStatus, name="interview_session_status"),
+        nullable=False,
+        default=InterviewSessionStatus.NOT_STARTED,
+    )
+
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    def __repr__(self) -> str:  # pragma: no cover
+        return f"<InterviewSession id={self.id} status={self.status} employee_id={self.employee_id}>"
