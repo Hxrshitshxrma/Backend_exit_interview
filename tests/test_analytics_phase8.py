@@ -36,3 +36,45 @@ def _complete_interview_for(client, mock_clerk_user, monkeypatch, hr_headers, em
     client.post("/api/v1/auth/employee-access", json={"token": raw_token}, headers=employee_headers)
     start = client.post("/api/v1/employee/interview/start", headers=employee_headers)
     ai_session_id = start.json()["session_id"]
+
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "AI_INTERNAL_WEBHOOK_SECRET", "test-webhook-secret")
+    client.post(
+        "/api/v1/internal/ai/interview-completed",
+        json={"ai_session_id": ai_session_id, "status": "COMPLETED", "result": result},
+        headers={"X-Webhook-Secret": "test-webhook-secret"},
+    )
+
+
+def test_analytics_aggregates_across_completed_interviews(client, mock_clerk_user, monkeypatch):
+    hr_headers = register_hr(client, mock_clerk_user, "clerk_an_1_hr", "Nebula Co", "hr@nebula.com")
+
+    now = datetime.now(timezone.utc)
+    emp1 = create_employee(client, hr_headers, employee_id="N1", email="n1@nebula.com", department="Engineering")
+    emp2 = create_employee(client, hr_headers, employee_id="N2", email="n2@nebula.com", department="Engineering")
+    emp3 = create_employee(client, hr_headers, employee_id="N3", email="n3@nebula.com", department="Sales")
+
+    campaign = client.post(
+        "/api/v1/hr/campaigns",
+        json={
+            "name": "Analytics Campaign",
+            "start_at": _iso(now - timedelta(minutes=1)),
+            "end_at": _iso(now + timedelta(hours=1)),
+            "employee_ids": [emp1["id"], emp2["id"], emp3["id"]],
+        },
+        headers=hr_headers,
+    ).json()
+
+    _complete_interview_for(
+        client, mock_clerk_user, monkeypatch, hr_headers, emp1, campaign["id"], "clerk_an_1_e1",
+        {"summary": "Left for pay.", "satisfaction_score": 8.0, "exit_reasons": ["Compensation"], "themes": ["Management"], "recommendations": ["Raise budgets"]},
+    )
+    _complete_interview_for(
+        client, mock_clerk_user, monkeypatch, hr_headers, emp2, campaign["id"], "clerk_an_1_e2",
+        {"summary": "Wanted growth.", "satisfaction_score": 6.0, "exit_reasons": ["Compensation", "Growth"], "themes": ["Management"], "recommendations": ["Raise budgets"]},
+    )
+    _complete_interview_for(
+        client, mock_clerk_user, monkeypatch, hr_headers, emp3, campaign["id"], "clerk_an_1_e3",
+        {"summary": "Relocation.", "satisfaction_score": 9.0, "exit_reasons": ["Relocation"], "themes": ["Culture"], "recommendations": ["Remote options"]},
+    )
