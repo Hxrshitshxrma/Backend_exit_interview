@@ -44,3 +44,31 @@ def get_assignment_counts_by_department(
         stmt = stmt.where(Campaign.id == campaign_id)
     rows = db.execute(stmt).all()
     return [(dept, int(assigned), int(completed or 0)) for dept, assigned, completed in rows]
+
+
+def get_total_assignment_counts(
+    db: Session, company_id: uuid.UUID, campaign_id: uuid.UUID | None = None
+) -> tuple[int, int]:
+    stmt = (
+        select(func.count(CampaignEmployee.id), func.sum(_completed_flag))
+        .select_from(CampaignEmployee)
+        .join(Campaign, Campaign.id == CampaignEmployee.campaign_id)
+        .where(Campaign.company_id == company_id)
+    )
+    if campaign_id is not None:
+        stmt = stmt.where(Campaign.id == campaign_id)
+    total, completed = db.execute(stmt).one()
+    return int(total or 0), int(completed or 0)
+
+
+def get_results_with_department(
+    db: Session, company_id: uuid.UUID, campaign_id: uuid.UUID | None = None
+) -> list[tuple[InterviewResult, str | None]]:
+    stmt = (
+        select(InterviewResult, Employee.department)
+        .join(Employee, Employee.id == InterviewResult.employee_id)
+        .where(InterviewResult.company_id == company_id)
+    )
+    if campaign_id is not None:
+        stmt = stmt.where(InterviewResult.campaign_id == campaign_id)
+    return [(r, dept) for r, dept in db.execute(stmt).all()]
