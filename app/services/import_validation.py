@@ -106,3 +106,32 @@ def validate_rows(
                 )
             else:
                 seen_emails[key] = index
+
+        # Duplicate-against-existing-employees detection.
+        if employee_id and repo.get_by_employee_code(db, company_id, employee_id) is not None:
+            row_errors.append(
+                ImportErrorItem(
+                    row=index, field="employee_id", message="An employee with this ID already exists."
+                )
+            )
+        if email and _EMAIL_RE.match(email) and repo.get_by_email(db, company_id, email) is not None:
+            row_errors.append(
+                ImportErrorItem(row=index, field="email", message="An employee with this email already exists.")
+            )
+
+        if row_errors:
+            errors.extend(row_errors)
+            continue
+
+        valid_rows.append(
+            {
+                "name": name,
+                "email": email,
+                "employee_id": employee_id,
+                "department": department,
+                "designation": designation,
+                "last_working_date": parsed_last_working_date.isoformat() if parsed_last_working_date else None,
+            }
+        )
+
+    return valid_rows, errors
