@@ -76,3 +76,44 @@ def test_generate_company_wide_pdf_report(client, mock_clerk_user, monkeypatch):
         clerk_hr_id="clerk_rp_1_hr", clerk_employee_id="clerk_rp_1_emp",
         company_name="Report Co A", hr_email="hr@reportco-a.com", employee_email="e1@reportco-a.com",
     )
+
+    response = client.post("/api/v1/hr/reports/generate", json={"format": "PDF"}, headers=hr_headers)
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "COMPLETED"
+    assert body["format"] == "PDF"
+    assert body["campaign_id"] is None
+    assert body["file_name"].endswith(".pdf")
+
+    download = client.get(f"/api/v1/hr/reports/{body['id']}/download", headers=hr_headers)
+    assert download.status_code == 200
+    assert download.headers["content-type"] == "application/pdf"
+    assert download.content[:4] == b"%PDF"
+
+
+def test_generate_campaign_scoped_excel_report(client, mock_clerk_user, monkeypatch):
+    hr_headers, emp, campaign = _setup_company_with_completed_interview(
+        client, mock_clerk_user, monkeypatch,
+        clerk_hr_id="clerk_rp_2_hr", clerk_employee_id="clerk_rp_2_emp",
+        company_name="Report Co B", hr_email="hr@reportco-b.com", employee_email="e1@reportco-b.com",
+    )
+
+    response = client.post(
+        "/api/v1/hr/reports/generate", json={"format": "EXCEL", "campaign_id": campaign["id"]}, headers=hr_headers
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "COMPLETED"
+    assert body["campaign_id"] == campaign["id"]
+
+    download = client.get(f"/api/v1/hr/reports/{body['id']}/download", headers=hr_headers)
+    assert download.status_code == 200
+    assert download.headers["content-type"] == "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    assert download.content[:2] == b"PK"
+
+
+def test_generate_report_for_nonexistent_campaign_404s(client, mock_clerk_user):
+    hr_headers = register_hr(client, mock_clerk_user, "clerk_rp_3_hr", "Report Co C", "hr@reportco-c.com")
+    fake_id = "00000000-0000-0000-0000-000000000000"
+    response = client.post("/api/v1/hr/reports/generate", json={"format": "PDF", "campaign_id": fake_id}, headers=hr_headers)
+    assert response.status_code == 404
