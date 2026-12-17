@@ -121,3 +121,45 @@ def parse_pdf(file_bytes: bytes) -> list[dict[str, Any]]:
     all_rows: list[dict[str, Any]] = []
     raw_headers: list[str] | None = None
     header_map: dict[str, str] | None = None
+
+    try:
+        with pdfplumber.open(io.BytesIO(file_bytes)) as pdf:
+            for page in pdf.pages:
+                for table in page.extract_tables():
+                    if not table:
+                        continue
+                    if raw_headers is None:
+                        raw_headers = [str(h or "") for h in table[0]]
+                        header_map = _build_header_map(raw_headers)
+                        data_rows = table[1:]
+                    else:
+                        # Skip a repeated header row on subsequent pages.
+                        first_row = [str(c or "").strip().lower() for c in table[0]]
+                        expected = [h.strip().lower() for h in raw_headers]
+                        data_rows = table[1:] if first_row == expected else table
+
+                    for raw_row in data_rows:
+                        row_dict = dict(zip(raw_headers, raw_row))
+                        all_rows.append(_remap_row(row_dict, header_map))
+    except ImportValidationFailedError:
+        raise
+    except Exception as exc:  # pragma: no cover - depends on corrupt input
+        raise ImportValidationFailedError("Could not read the uploaded PDF file. Is it corrupted?") from exc
+
+    if header_map is None or not all_rows:
+        raise ImportValidationFailedError(
+            "No employee data table could be found in the uploaded PDF. "
+            "PDF import expects a simple table with a header row."
+        )
+    return all_rows
+
+
+def parse_employee_file(file_bytes: bytes, extension: str) -> list[dict[str, Any]]:
+    extension = extension.lower()
+    if extension == ".csv":
+        return parse_csv(file_bytes)
+    if extension in (".xlsx", ".xls"):
+        return parse_excel(file_bytes)
+    if extension == ".pdf":
+        return parse_pdf(file_bytes)
+    raise ImportValidationFailedError(f"Unsupported file extension: {extension}")
