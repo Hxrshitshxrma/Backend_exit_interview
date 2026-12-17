@@ -37,3 +37,38 @@ def _onboard_and_start_interview(client, mock_clerk_user, monkeypatch, *, clerk_
         },
         headers=headers,
     ).json()
+
+    captured_urls = _capture_invitation_token(monkeypatch)
+    client.post(f"/api/v1/hr/campaigns/{campaign['id']}/invitations", json={}, headers=headers)
+    raw_token = captured_urls[0].split("token=")[1]
+
+    mock_clerk_user(clerk_employee_id)
+    employee_headers = auth_header(f"token-{clerk_employee_id}")
+    client.post("/api/v1/auth/employee-access", json={"token": raw_token}, headers=employee_headers)
+
+    start = client.post("/api/v1/employee/interview/start", headers=employee_headers)
+    assert start.status_code == 200
+    ai_session_id = start.json()["session_id"]
+
+    return headers, emp, campaign, employee_headers, ai_session_id
+
+
+def _webhook(client, payload, secret="test-webhook-secret"):
+    return client.post(
+        "/api/v1/internal/ai/interview-completed", json=payload, headers={"X-Webhook-Secret": secret}
+    )
+
+
+def test_webhook_requires_valid_secret(client, mock_clerk_user, monkeypatch):
+    _, _, _, _, ai_session_id = _onboard_and_start_interview(
+        client,
+        mock_clerk_user,
+        monkeypatch,
+        clerk_hr_id="clerk_c7_1_hr",
+        clerk_employee_id="clerk_c7_1_emp",
+        company_name="Nimbus Co",
+        hr_email="hr@nimbus.com",
+        employee_email="emp@nimbus.com",
+    )
+
+    from app.core.config import settings
