@@ -137,3 +137,38 @@ def register_hr(client, mock_clerk_user, clerk_user_id: str, company_name: str, 
     )
     assert response.status_code == 200, response.text
     return auth_header(f"token-{clerk_user_id}")
+
+
+def create_employee_user(db_session, company_id, clerk_user_id: str, email: str):
+    """Directly inserts a User row with role=EMPLOYEE, bypassing the (not-yet-built)
+    invitation flow, since employee self-registration isn't in scope until Phase 5."""
+    import uuid as _uuid
+
+    from app.models.user import User, UserRole
+
+    user = User(
+        id=_uuid.uuid4(),
+        clerk_user_id=clerk_user_id,
+        company_id=company_id,
+        role=UserRole.EMPLOYEE,
+        name="Test Employee",
+        email=email,
+    )
+    db_session.add(user)
+    db_session.flush()
+    return user
+
+
+def create_employee(client, headers, **overrides) -> dict:
+    """Convenience helper for phase 4+ tests that don't care about import validation details."""
+    payload = {
+        "name": "Test Employee",
+        "email": "employee@example.com",
+        "employee_id": "EMPX1",
+        "department": "Engineering",
+        "designation": "Engineer",
+    }
+    payload.update(overrides)
+    response = client.post("/api/v1/hr/employees", json=payload, headers=headers)
+    assert response.status_code == 201, response.text
+    return response.json()
