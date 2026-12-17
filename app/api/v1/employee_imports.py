@@ -87,3 +87,22 @@ def get_import(
             for e in employee_import.errors
         ],
     )
+
+
+@router.post(
+    "/imports/{import_id}/confirm",
+    response_model=ImportConfirmResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Confirm a validated import, creating the employee records",
+)
+def confirm_import(
+    import_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    tenant: TenantContext = Depends(get_tenant_context),
+) -> ImportConfirmResponse:
+    created_count, skipped_count, errors = import_service.confirm_import(
+        db, tenant.company_id, import_id, tenant.user.id
+    )
+    return ImportConfirmResponse(
+        import_id=import_id, created_count=created_count, skipped_count=skipped_count, errors=errors
+    )
