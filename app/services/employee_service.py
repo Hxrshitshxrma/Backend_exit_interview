@@ -78,3 +78,27 @@ def list_employees(
     return repo.list_paginated(
         db, company_id, search=search, department=department, status=status, page=page, limit=limit
     )
+
+
+def update_employee(
+    db: Session,
+    company_id: uuid.UUID,
+    employee_pk: uuid.UUID,
+    payload: EmployeeUpdateRequest,
+    actor_user_id: uuid.UUID | None = None,
+) -> Employee:
+    employee = get_employee_or_404(db, company_id, employee_pk)
+
+    if payload.employee_id and payload.employee_id != employee.employee_id:
+        existing = repo.get_by_employee_code(db, company_id, payload.employee_id)
+        if existing is not None and existing.id != employee.id:
+            raise ConflictError(f"An employee with employee ID '{payload.employee_id}' already exists.")
+
+    if payload.email and payload.email != employee.email:
+        existing = repo.get_by_email(db, company_id, payload.email)
+        if existing is not None and existing.id != employee.id:
+            raise ConflictError(f"An employee with email '{payload.email}' already exists.")
+
+    update_data = payload.model_dump(exclude_unset=True)
+    for field, value in update_data.items():
+        setattr(employee, field, value)
