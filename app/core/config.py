@@ -78,3 +78,42 @@ class Settings(BaseSettings):
     # --- File upload limits ---
     MAX_IMPORT_FILE_SIZE_MB: int = 10
     ALLOWED_IMPORT_EXTENSIONS: str = ".xlsx,.xls,.csv,.pdf"
+
+    # --- Invitations ---
+    INVITATION_TOKEN_EXPIRY_DAYS: int = 14
+    EMPLOYEE_ACCESS_URL_PATH: str = "/employee/access"
+
+    # --- Rate limiting ---
+    # Disabled by default in the test suite (see tests/conftest.py) since a
+    # single shared TestClient "IP" would otherwise trip the limiter across
+    # unrelated tests that each legitimately call register-company once.
+    RATE_LIMIT_ENABLED: bool = True
+
+    # ------------------------------------------------------------------
+    # Security
+    # ------------------------------------------------------------------
+    SECRET_KEY: str = "change-me-in-production"
+
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+
+    @property
+    def cors_origins(self) -> List[str]:
+        origins = [self.FRONTEND_URL]
+        if self.ADDITIONAL_CORS_ORIGINS:
+            origins.extend(
+                o.strip() for o in self.ADDITIONAL_CORS_ORIGINS.split(",") if o.strip()
+            )
+        if self.APP_ENV == "development":
+            origins.extend(["http://localhost:5173", "http://localhost:3000"])
+        # de-duplicate while preserving order
+        seen = set()
+        result = []
+        for o in origins:
+            if o not in seen:
+                seen.add(o)
+                result.append(o)
+        return result
+
+    @property
+    def allowed_import_extensions_list(self) -> List[str]:
+        return [e.strip().lower() for e in self.ALLOWED_IMPORT_EXTENSIONS.split(",") if e.strip()]
