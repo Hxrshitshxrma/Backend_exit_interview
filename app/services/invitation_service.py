@@ -251,3 +251,44 @@ def redeem_employee_access_token(db: Session, clerk_user_id: str, raw_token: str
     existing_user = db.query(User).filter(User.clerk_user_id == clerk_user_id).first()
     if existing_user is not None:
         raise ConflictError("An account already exists for this identity.")
+
+    invitation = invitation_repo.get_pending_by_token_hash(db, _hash_token(raw_token))
+    if invitation is None:
+        raise NotFoundError("This invitation link is invalid or has already been used.")
+
+    if invitation.expires_at < datetime.now(timezone.utc):
+        invitation.status = InvitationTokenStatus.EXPIRED
+        db.add(invitation)
+        db.flush()
+        raise NotFoundError("This invitation link has expired. Please ask HR to resend it.")
+
+    employee = db.get(Employee, invitation.employee_id)
+    if employee is None:
+        raise NotFoundError("The employee record for this invitation no longer exists.")
+
+    user = User(
+        id=uuid.uuid4(),
+        clerk_user_id=clerk_user_id,
+        company_id=invitation.company_id,
+        role=UserRole.EMPLOYEE,
+        name=employee.name,
+        email=employee.email,
+        employee_id=employee.id,
+    )
+    db.add(user)
+
+    invitation.status = InvitationTokenStatus.ACCEPTED
+    invitation.accepted_at = datetime.now(timezone.utc)
+    db.add(invitation)
+
+    db.flush()
+    audit_service.log(
+        db,
+        company_id=invitation.company_id,
+        user_id=user.id,
+        action=AuditAction.EMPLOYEE_ACCESS_REDEEMED,
+        resource_type="employee_invitation",
+        resource_id=invitation.id,
+        extra_data={"employee_id": str(employee.id)},
+    )
+    return user
