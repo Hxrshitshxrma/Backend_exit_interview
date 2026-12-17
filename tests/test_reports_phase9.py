@@ -117,3 +117,40 @@ def test_generate_report_for_nonexistent_campaign_404s(client, mock_clerk_user):
     fake_id = "00000000-0000-0000-0000-000000000000"
     response = client.post("/api/v1/hr/reports/generate", json={"format": "PDF", "campaign_id": fake_id}, headers=hr_headers)
     assert response.status_code == 404
+
+
+def test_list_reports_pagination(client, mock_clerk_user):
+    hr_headers = register_hr(client, mock_clerk_user, "clerk_rp_4_hr", "Report Co D", "hr@reportco-d.com")
+    client.post("/api/v1/hr/reports/generate", json={"format": "PDF"}, headers=hr_headers)
+    client.post("/api/v1/hr/reports/generate", json={"format": "EXCEL"}, headers=hr_headers)
+
+    listing = client.get("/api/v1/hr/reports", headers=hr_headers)
+    assert listing.status_code == 200
+    assert listing.json()["total"] == 2
+
+
+def test_company_a_cannot_access_company_b_report(client, mock_clerk_user):
+    hr_headers_a = register_hr(client, mock_clerk_user, "clerk_rp_5a_hr", "Report Co E", "hr@reportco-e.com")
+    created = client.post("/api/v1/hr/reports/generate", json={"format": "PDF"}, headers=hr_headers_a).json()
+
+    hr_headers_b = register_hr(client, mock_clerk_user, "clerk_rp_5b_hr", "Report Co F", "hr@reportco-f.com")
+    response = client.get(f"/api/v1/hr/reports/{created['id']}", headers=hr_headers_b)
+    assert response.status_code == 404
+
+    download = client.get(f"/api/v1/hr/reports/{created['id']}/download", headers=hr_headers_b)
+    assert download.status_code == 404
+
+
+def test_employee_role_cannot_generate_reports(client, mock_clerk_user, db_session):
+    hr_headers = register_hr(client, mock_clerk_user, "clerk_rp_6_hr", "Report Co G", "hr@reportco-g.com")
+    me = client.get("/api/v1/me", headers=hr_headers).json()
+
+    from tests.conftest import create_employee_user
+
+    create_employee_user(db_session, me["company_id"], "clerk_rp_6_emp", "worker@reportco-g.com")
+
+    mock_clerk_user("clerk_rp_6_emp")
+    response = client.post(
+        "/api/v1/hr/reports/generate", json={"format": "PDF"}, headers=auth_header("token-clerk_rp_6_emp")
+    )
+    assert response.status_code == 403
