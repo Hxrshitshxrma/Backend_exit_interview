@@ -118,3 +118,44 @@ def test_update_campaign_reschedule_and_cancel(client, mock_clerk_user):
     )
     assert renamed.status_code == 200
     assert renamed.json()["name"] == "Renamed Campaign"
+
+    cancelled = client.put(
+        f"/api/v1/hr/campaigns/{created['id']}", json={"status": "CANCELLED"}, headers=headers
+    )
+    assert cancelled.status_code == 200
+    assert cancelled.json()["status"] == "CANCELLED"
+
+    # Cannot modify a cancelled campaign further.
+    blocked = client.put(f"/api/v1/hr/campaigns/{created['id']}", json={"name": "Nope"}, headers=headers)
+    assert blocked.status_code == 409
+
+
+def test_delete_draft_campaign_hard_deletes_scheduled_cancels(client, mock_clerk_user):
+    headers = register_hr(client, mock_clerk_user, "clerk_camp_7", "Theta Inc", "hr@theta.com")
+    now = datetime.now(timezone.utc)
+
+    draft = client.post(
+        "/api/v1/hr/campaigns",
+        json={"name": "Draft", "start_at": _iso(now + timedelta(days=1)), "end_at": _iso(now + timedelta(days=8)), "employee_ids": []},
+        headers=headers,
+    ).json()
+    deleted = client.delete(f"/api/v1/hr/campaigns/{draft['id']}", headers=headers)
+    assert deleted.status_code == 204
+    assert client.get(f"/api/v1/hr/campaigns/{draft['id']}", headers=headers).status_code == 404
+
+    emp = create_employee(client, headers, employee_id="T1", email="t1@theta.com")
+    scheduled = client.post(
+        "/api/v1/hr/campaigns",
+        json={
+            "name": "Scheduled",
+            "start_at": _iso(now + timedelta(days=1)),
+            "end_at": _iso(now + timedelta(days=8)),
+            "employee_ids": [emp["id"]],
+        },
+        headers=headers,
+    ).json()
+    deleted_scheduled = client.delete(f"/api/v1/hr/campaigns/{scheduled['id']}", headers=headers)
+    assert deleted_scheduled.status_code == 204
+    still_there = client.get(f"/api/v1/hr/campaigns/{scheduled['id']}", headers=headers)
+    assert still_there.status_code == 200
+    assert still_there.json()["status"] == "CANCELLED"
