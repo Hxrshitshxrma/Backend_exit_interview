@@ -47,3 +47,31 @@ def generate_report(
 ) -> ReportResponse:
     report = report_service.generate_report(db, tenant.company_id, current_user.id, payload)
     return ReportResponse.model_validate(report)
+
+
+@router.get("/{report_id}", response_model=ReportResponse, summary="Get report metadata")
+def get_report(
+    report_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    tenant: TenantContext = Depends(get_tenant_context),
+) -> ReportResponse:
+    report = report_service.get_report_or_404(db, tenant.company_id, report_id)
+    return ReportResponse.model_validate(report)
+
+
+@router.get(
+    "/{report_id}/download",
+    summary="Download the generated report file",
+    response_class=Response,
+)
+def download_report(
+    report_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    tenant: TenantContext = Depends(get_tenant_context),
+) -> Response:
+    file_bytes, content_type, file_name = report_service.get_download_content(db, tenant.company_id, report_id)
+    return Response(
+        content=file_bytes,
+        media_type=content_type,
+        headers={"Content-Disposition": f'attachment; filename="{file_name}"'},
+    )
