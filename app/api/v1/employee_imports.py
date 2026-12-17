@@ -59,3 +59,31 @@ async def upload_import(
             for e in employee_import.errors
         ],
     )
+
+
+@router.get(
+    "/imports/{import_id}",
+    response_model=ImportDetailResponse,
+    summary="Get the validation result of a previous import",
+)
+def get_import(
+    import_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    tenant: TenantContext = Depends(get_tenant_context),
+) -> ImportDetailResponse:
+    employee_import = import_service.get_import_or_404(db, tenant.company_id, import_id)
+    return ImportDetailResponse(
+        id=employee_import.id,
+        file_name=employee_import.file_name,
+        file_extension=employee_import.file_extension,
+        status=employee_import.status,
+        total_rows=employee_import.total_rows,
+        valid_rows=employee_import.valid_rows,
+        invalid_rows=employee_import.invalid_rows,
+        created_at=employee_import.created_at,
+        confirmed_at=employee_import.confirmed_at,
+        errors=[
+            ImportErrorItem(row=e.row_number, field=e.field, message=e.message)
+            for e in employee_import.errors
+        ],
+    )
