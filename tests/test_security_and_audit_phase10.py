@@ -44,3 +44,44 @@ def test_production_config_validation_rejects_placeholders():
     except RuntimeError as e:
         assert "SECRET_KEY" in str(e)
         assert "CLERK_JWKS_URL" in str(e)
+
+
+def test_production_config_validation_passes_when_fully_configured():
+    from app.core.config import Settings, validate_production_config
+
+    prod = Settings(
+        APP_ENV="production",
+        SECRET_KEY="a-real-secret",
+        CLERK_JWKS_URL="https://real.clerk.accounts.dev/.well-known/jwks.json",
+        DATABASE_URL="postgresql+psycopg://user:realpass@ep-real.neon.tech/db",
+        AI_INTERNAL_WEBHOOK_SECRET="a-real-secret",
+        FRONTEND_URL="https://app.example.com",
+    )
+    validate_production_config(prod)  # should not raise
+
+
+def test_dev_config_never_blocked_by_production_checks():
+    from app.core.config import Settings, validate_production_config
+
+    dev = Settings(APP_ENV="development")
+    validate_production_config(dev)  # should not raise regardless of placeholders
+
+
+def _iso(dt: datetime) -> str:
+    return dt.isoformat()
+
+
+def test_audit_log_recorded_for_employee_lifecycle(client, mock_clerk_user, db_session):
+    headers = register_hr(client, mock_clerk_user, "clerk_aud_1", "Audit Co", "hr@auditco.com")
+    emp = create_employee(client, headers, employee_id="AU1", email="au1@auditco.com")
+
+    client.put(f"/api/v1/hr/employees/{emp['id']}", json={"department": "Sales"}, headers=headers)
+    client.delete(f"/api/v1/hr/employees/{emp['id']}", headers=headers)
+
+    from app.models.audit_log import AuditLog
+
+    actions = [a.action for a in db_session.query(AuditLog).order_by(AuditLog.created_at).all()]
+    assert "company.registered" in actions
+    assert "employee.created" in actions
+    assert "employee.updated" in actions
+    assert "employee.deleted" in actions
