@@ -46,3 +46,48 @@ def get_employee_interview_view(db: Session, company_id: uuid.UUID, employee_id:
     result = campaign_repo.get_active_assignment_for_employee(db, company_id, employee_id)
     if result is None:
         return {"available": False, "status": None, "reason": "No interview has been assigned to you yet.", "campaign": None, "session": None}
+
+    assignment, campaign = result
+    live_status = compute_campaign_status(campaign)
+
+    session = interview_repo.get_by_employee_and_campaign(db, employee_id, campaign.id)
+
+    if live_status == CampaignStatus.SCHEDULED:
+        return {
+            "available": False,
+            "status": assignment.interview_status,
+            "reason": f"Your interview opens on {campaign.start_at.isoformat()}.",
+            "campaign": campaign,
+            "session": session,
+        }
+    if live_status in (CampaignStatus.EXPIRED, CampaignStatus.CANCELLED):
+        return {
+            "available": False,
+            "status": assignment.interview_status,
+            "reason": "This interview window has closed.",
+            "campaign": campaign,
+            "session": session,
+        }
+    if assignment.interview_status == CampaignInterviewStatus.COMPLETED:
+        return {
+            "available": False,
+            "status": assignment.interview_status,
+            "reason": "You have already completed this interview.",
+            "campaign": campaign,
+            "session": session,
+        }
+
+    return {"available": True, "status": assignment.interview_status, "reason": None, "campaign": campaign, "session": session}
+
+
+def get_interview_status(db: Session, company_id: uuid.UUID, employee_id: uuid.UUID):
+    result = campaign_repo.get_active_assignment_for_employee(db, company_id, employee_id)
+    if result is None:
+        return {"status": None, "session_id": None, "completed_at": None}
+    assignment, campaign = result
+    session = interview_repo.get_by_employee_and_campaign(db, employee_id, campaign.id)
+    return {
+        "status": assignment.interview_status,
+        "session_id": session.id if session else None,
+        "completed_at": session.completed_at if session else None,
+    }
