@@ -80,3 +80,39 @@ def upgrade() -> None:
     )
     op.create_index("ix_campaign_employees_campaign_id", "campaign_employees", ["campaign_id"])
     op.create_index("ix_campaign_employees_employee_id", "campaign_employees", ["employee_id"])
+
+    op.create_table(
+        "employee_invitations",
+        sa.Column("id", postgresql.UUID(as_uuid=True), primary_key=True),
+        sa.Column("company_id", postgresql.UUID(as_uuid=True), sa.ForeignKey("companies.id", ondelete="CASCADE"), nullable=False),
+        sa.Column("employee_id", postgresql.UUID(as_uuid=True), sa.ForeignKey("employees.id", ondelete="CASCADE"), nullable=False),
+        sa.Column("campaign_id", postgresql.UUID(as_uuid=True), sa.ForeignKey("campaigns.id", ondelete="CASCADE"), nullable=False),
+        sa.Column("token_hash", sa.String(length=64), nullable=False),
+        sa.Column("status", invitation_token_status_enum, nullable=False, server_default="PENDING"),
+        sa.Column("expires_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("accepted_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
+    )
+    op.create_index("ix_employee_invitations_company_id", "employee_invitations", ["company_id"])
+    op.create_index("ix_employee_invitations_employee_id", "employee_invitations", ["employee_id"])
+    op.create_index("ix_employee_invitations_campaign_id", "employee_invitations", ["campaign_id"])
+    op.create_index("ix_employee_invitations_token_hash", "employee_invitations", ["token_hash"], unique=True)
+
+    op.create_table(
+        "email_logs",
+        sa.Column("id", postgresql.UUID(as_uuid=True), primary_key=True),
+        sa.Column("company_id", postgresql.UUID(as_uuid=True), sa.ForeignKey("companies.id", ondelete="CASCADE"), nullable=False),
+        sa.Column("campaign_id", postgresql.UUID(as_uuid=True), sa.ForeignKey("campaigns.id", ondelete="SET NULL"), nullable=True),
+        sa.Column("employee_id", postgresql.UUID(as_uuid=True), sa.ForeignKey("employees.id", ondelete="SET NULL"), nullable=True),
+        sa.Column("email_type", email_type_enum, nullable=False),
+        sa.Column("recipient_email", sa.String(length=255), nullable=False),
+        sa.Column("subject", sa.String(length=500), nullable=False),
+        sa.Column("status", email_status_enum, nullable=False),
+        sa.Column("provider_response", sa.Text(), nullable=True),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
+    )
+    op.create_index("ix_email_logs_company_id", "email_logs", ["company_id"])
+    op.create_index("ix_email_logs_campaign_id", "email_logs", ["campaign_id"])
+    op.create_index("ix_email_logs_employee_id", "email_logs", ["employee_id"])
