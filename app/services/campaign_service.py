@@ -99,3 +99,36 @@ def create_campaign(
     )
     db.add(campaign)
     db.flush()
+
+    for employee in employees:
+        db.add(CampaignEmployee(id=uuid.uuid4(), campaign_id=campaign.id, employee_id=employee.id))
+    db.flush()
+    db.refresh(campaign)
+
+    campaign = refresh_status(db, campaign)
+    audit_service.log(
+        db,
+        company_id=company_id,
+        user_id=created_by,
+        action=AuditAction.CAMPAIGN_CREATED,
+        resource_type="campaign",
+        resource_id=campaign.id,
+        extra_data={"name": campaign.name, "employee_count": len(employees)},
+    )
+    return campaign
+
+
+def get_campaign_or_404(db: Session, company_id: uuid.UUID, campaign_id: uuid.UUID) -> Campaign:
+    campaign = repo.get_by_id(db, company_id, campaign_id)
+    if campaign is None:
+        raise NotFoundError("Campaign not found.")
+    return refresh_status(db, campaign)
+
+
+def list_campaigns(
+    db: Session, company_id: uuid.UUID, *, status: CampaignStatus | None, page: int, limit: int
+) -> tuple[list[Campaign], int]:
+    items, total = repo.list_paginated(db, company_id, status=status, page=page, limit=limit)
+    items = [refresh_status(db, c) for c in items]
+    return items, total
+
