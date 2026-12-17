@@ -218,3 +218,36 @@ def send_reminders(
             subject=f"Reminder: complete your {campaign.name} exit interview",
             result=result,
         )
+
+        assignment.last_reminded_at = datetime.now(timezone.utc)
+        db.add(assignment)
+
+        if result.success:
+            sent_count += 1
+            results.append(BulkEmailResultItem(employee_id=employee.id, status="SENT"))
+        else:
+            failed_count += 1
+            results.append(BulkEmailResultItem(employee_id=employee.id, status="FAILED", message=result.provider_response))
+
+    db.flush()
+    audit_service.log(
+        db,
+        company_id=company_id,
+        user_id=actor_user_id,
+        action=AuditAction.CAMPAIGN_REMINDERS_SENT,
+        resource_type="campaign",
+        resource_id=campaign_id,
+        extra_data={"sent_count": sent_count, "failed_count": failed_count},
+    )
+    return BulkEmailResponse(sent_count=sent_count, failed_count=failed_count, skipped_count=skipped_count, results=results)
+
+
+def redeem_employee_access_token(db: Session, clerk_user_id: str, raw_token: str) -> User:
+    """
+    Called from POST /api/v1/auth/employee-access after the employee has
+    already authenticated with Clerk client-side. Links that Clerk identity
+    to the specific Employee record the token was issued for.
+    """
+    existing_user = db.query(User).filter(User.clerk_user_id == clerk_user_id).first()
+    if existing_user is not None:
+        raise ConflictError("An account already exists for this identity.")
